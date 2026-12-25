@@ -318,6 +318,7 @@ EOF;
                 <button type="button" class="btn-zapis company-write" style="width: 100%; height: 40px; background: #4F77B4; color: #FFFFFF; border-radius: 8px; border: none; cursor: pointer; font-size: 14px; font-weight: 500; display: flex; align-items: center; justify-content: center; gap: 12px; transition: all 0.2s;"
                 data-id="{$specialist['id']}" 
                 data-email="{$spec_email}"
+                data-slug="{$studio_slug}"
                 >
                     <img src='/assets/img/cabinet/zapis-card.svg' class="icon-default" alt="">
                     <img src='/assets/img/cabinet/zapis-card-blue.svg' class="icon-hover" style="display:none;" alt="">
@@ -666,6 +667,7 @@ EOF;
                 <button type="button" class="btn-zapis company-write" style="width: 100%; height: 40px; background: #4F77B4; color: #FFFFFF; border-radius: 8px; border: none; cursor: pointer; font-weight: 500; font-size: 14px; display: flex; align-items: center; justify-content: center; gap: 12px; transition: all 0.2s;"
                 data-id="{$specialist['id']}" 
                 data-email="{$spec_email}"
+                data-slug="{$studio_slug}"
                 >
                     <img src='/assets/img/cabinet/zapis-card.svg' class="icon-default" alt="">
                     <img src='/assets/img/cabinet/zapis-card-blue.svg' class="icon-hover" style="display:none;" alt="">
@@ -1297,7 +1299,7 @@ function block_articles_cabinet(array $articles, bool $has_text_no_articles): st
                                 Открыть
                             </a>";
             } else {
-                $link = "<div style='margin-bottom: 8px; font-weight: 500; font-size: 16px; color: #222222;'>{$decodedTitle}</div>";
+                $link = "<div class='article_title'>{$decodedTitle}</div>";
                 $open_option = '';
             }
             $code .= <<<EOF

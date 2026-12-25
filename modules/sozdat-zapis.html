@@ -325,12 +325,169 @@
         },
 
         setup: function (editor) {
+          // Единая функция превращения многострочного текста в чистые <p>
+          const textToParagraphsHtml = (rawText) => {
+            return rawText
+              .replace(/\r\n?/g, "\n")
+              .split(/\n+/)
+              .map((line) => line.replace(/\u00a0/g, " ").trim())
+              .filter(Boolean)
+              .map((line) => `<p>${editor.dom.encode(line)}</p>`)
+              .join("");
+          };
+
+          // Пост-нормализация DOM (на случай, если браузер всё-таки вставил <div> или <br>)
+          const normalizeMobileParagraphs = () => {
+            const body = editor.getBody();
+            if (!body) return;
+
+            // 1. Заменяем лишние <div> на <p>
+            body.querySelectorAll("div").forEach((div) => {
+              if (div.querySelector("img, blockquote")) return;
+              const p = editor.dom.create("p");
+              while (div.firstChild) {
+                p.appendChild(div.firstChild);
+              }
+              div.replaceWith(p);
+            });
+
+            // 2. Разбиваем абзацы, внутри которых остались <br>
+            body.querySelectorAll("p").forEach((p) => {
+              if (p.querySelector("img, blockquote")) return;
+
+              if (p.querySelector("br")) {
+                const fragments = [];
+                let current = "";
+
+                p.childNodes.forEach((node) => {
+                  if (node.nodeName === "BR") {
+                    if (current.trim() !== "") fragments.push(current.trim());
+                    current = "";
+                  } else {
+                    current += node.textContent || "";
+                  }
+                });
+
+                if (current.trim() !== "") fragments.push(current.trim());
+
+                if (fragments.length > 0) {
+                  const newNodes = fragments.map((text) =>
+                    editor.dom.create("p", {}, editor.dom.encode(text))
+                  );
+                  p.replaceWith(...newNodes);
+                  return;
+                }
+              }
+
+              // Удаляем пустые абзацы (кроме единственного, чтобы курсор не терялся)
+              const textOnly = p.textContent.replace(/\u00a0/g, "").trim();
+              if (textOnly === "" && body.children.length > 1) {
+                p.remove();
+              }
+            });
+          };
+
+          let isHandlingPaste = false;
+
+          const markPasteHandled = () => {
+            isHandlingPaste = true;
+            setTimeout(() => {
+              isHandlingPaste = false;
+            }, 100);
+          };
+
+          // 1. Ловим нативный paste (контекстное меню, Ctrl+V, Ctrl+Shift+V) ПЕРВЫМ
+          editor.on("paste", function (e) {
+            if (isHandlingPaste) {
+              e.preventDefault();
+              e.stopImmediatePropagation();
+              return;
+            }
+
+            const clipboardData =
+              e.clipboardData ||
+              (e.originalEvent && e.originalEvent.clipboardData);
+
+            // Если в буфере есть картинка — пропускаем её в images_upload_handler
+            if (clipboardData && clipboardData.files && clipboardData.files.length > 0) {
+              return;
+            }
+
+            const rawText = clipboardData
+              ? clipboardData.getData("text/plain")
+              : "";
+
+            if (rawText) {
+              e.preventDefault();
+              e.stopImmediatePropagation();
+              markPasteHandled();
+
+              const html = textToParagraphsHtml(rawText);
+              if (html) {
+                editor.insertContent(html);
+                normalizeMobileParagraphs();
+                document.dispatchEvent(new CustomEvent("note-form:update"));
+              }
+            }
+          });
+
+          // 2. Ловим вставку с мобильной клавиатуры (которая не вызывает событие paste)
+          editor.on("beforeinput", function (e) {
+            const pasteLikeTypes = [
+              "insertFromPaste",
+              "insertFromPasteAsQuotation",
+              "insertReplacementText",
+              "insertText",
+            ];
+
+            if (!pasteLikeTypes.includes(e.inputType)) return;
+
+            // Если событие paste уже отработало 10-50 мс назад — глушим дубль!
+            if (isHandlingPaste) {
+              e.preventDefault();
+              return;
+            }
+
+            let rawText = "";
+            if (typeof e.data === "string" && e.data.length > 0) {
+              rawText = e.data;
+            } else if (e.dataTransfer) {
+              rawText = e.dataTransfer.getData("text/plain") || "";
+            }
+
+            const isExplicitPaste =
+              e.inputType === "insertFromPaste" ||
+              e.inputType === "insertFromPasteAsQuotation" ||
+              e.inputType === "insertReplacementText";
+
+            if (rawText && (isExplicitPaste || /[\r\n]/.test(rawText))) {
+              e.preventDefault();
+              markPasteHandled();
+
+              const html = textToParagraphsHtml(rawText);
+              if (html) {
+                editor.insertContent(html);
+                normalizeMobileParagraphs();
+                document.dispatchEvent(new CustomEvent("note-form:update"));
+              }
+            }
+          });
+
+          // Страховка после любого ввода/вставки
+          editor.on("input", function () {
+            setTimeout(() => {
+              normalizeMobileParagraphs();
+              document.dispatchEvent(new CustomEvent("note-form:update"));
+            }, 20);
+          });
+
           editor.on(
             "input keyup change paste cut SetContent undo redo NodeChange",
             function () {
               document.dispatchEvent(new CustomEvent("note-form:update"));
             }
           );
+
           // Эмуляция maxlength="7500"
           editor.on("keyup change input", function () {
             const textLen = editor.getContent({ format: "text" }).trim().length;
@@ -352,7 +509,6 @@
           // 2. Слушаем выбор файла кастомной кнопки
           fileInput.addEventListener("change", function () {
             if (this.files && this.files[0]) {
-              // СЮДА ДОБАВЛЯЕМ ВКЛЮЧЕНИЕ ЛОАДЕРА!
               togglePageLoader(true);
 
               const file = this.files[0];
@@ -386,11 +542,10 @@
                     );
                   }
                 })
-                .catch((err) => {
+                .catch(() => {
                   alert("Ошибка связи с сервером при загрузке изображения.");
                 })
                 .finally(() => {
-                  // СЮДА ДОБАВЛЯЕМ ВЫКЛЮЧЕНИЕ ЛОАДЕРА!
                   togglePageLoader(false);
                   fileInput.value = "";
                 });
@@ -450,114 +605,5 @@
     } else {
       console.error("TinyMCE не загружен. Проверьте путь к файлу.");
     }
-
-    // Делегируем beforeinput — работает, даже если textarea появляется динамически
-    /* document.addEventListener('beforeinput', function (e) {
-			// Проверка, что событие от нужного textarea
-			if (!e.target || !e.target.matches || !e.target.matches('textarea[name="content"]')) return;
-
-			// Ищем конкретно вставку перевода строки
-			if (e.inputType === 'insertLineBreak') {
-				e.preventDefault();
-				e.stopPropagation();
-
-				const ta = e.target;
-				// Если элемент не в фокусе или не поддерживает selectionStart, ставим фокус
-				if (typeof ta.selectionStart === 'undefined') {
-					ta.focus();
-				}
-
-				// Получаем позиции
-				const start = ta.selectionStart ?? ta.value.length;
-				const end = ta.selectionEnd ?? start;
-
-				const before = ta.value.substring(0, start);
-				const after = ta.value.substring(end);
-
-				// Вставляем двойной перенос строк (\n\n)
-				ta.value = before + "\n\n" + after;
-
-				const newPos = start + 2;
-				ta.selectionStart = ta.selectionEnd = newPos;
-
-				// Для ситуаций с привязанными визуализациями — триггерим input
-				ta.dispatchEvent(new Event('input', { bubbles: true }));
-				console.log('beforeinput handled: inserted double newline at', start);
-			}
-		}, true);
-	});
-
-	(function () {
-		function htmlToPlainText(html) {
-			if (!html) return "";
-			const doc = new DOMParser().parseFromString(html, "text/html");
-			const out = [];
-
-			function emit(s) { if (s) out.push(s); }
-
-			function walk(node) {
-				if (node.nodeType === Node.TEXT_NODE) {
-					let text = node.nodeValue
-						.replace(/\u00A0/g, " ")
-						.replace(/[\r\n\t]+/g, " ")
-						.replace(/[ ]{2,}/g, " ");
-					emit(text);
-					return;
-				}
-				if (node.nodeType !== Node.ELEMENT_NODE) return;
-
-				const tag = node.tagName.toLowerCase();
-
-				if (tag === "br") {
-					emit("\n");
-					return;
-				}
-
-				const isBlock = tag === "p" || tag === "div" || tag === "section" || tag === "article" || tag === "li" || /^h[1-6]$/.test(tag);
-
-				Array.from(node.childNodes).forEach(walk);
-
-				if (isBlock) {
-					emit("\n\n");
-				}
-			}
-
-			walk(doc.body);
-
-			let text = out.join("");
-			text = text.replace(/\n{3,}/g, "\n\n"); // Схлопываем лишние пустые строки
-			text = text.trim(); // Убираем пробелы и переносы по краям
-			return text;
-		}
-
-		function insertTextAtTextarea(ta, text) {
-			const s = ta.selectionStart ?? ta.value.length;
-			const e = ta.selectionEnd ?? s;
-			if (ta.setRangeText) ta.setRangeText(text, s, e, "end");
-			else ta.value = ta.value.slice(0, s) + text + ta.value.slice(e);
-			ta.dispatchEvent(new Event("input", { bubbles: true }));
-		}
-
-		function handle(ta, html, plain) {
-			let out = html ? htmlToPlainText(html) : "";
-			if (!out.trim()) out = plain || "";
-			if (out) insertTextAtTextarea(ta, out);
-		}
-
-		document.addEventListener("paste", e => {
-			const ta = e.target;
-			if (!ta?.matches?.('textarea[name="content"]')) return;
-			e.preventDefault();
-			const dt = e.clipboardData;
-			handle(ta, dt.getData("text/html"), dt.getData("text/plain"));
-		}, true);
-
-		document.addEventListener("drop", e => {
-			const ta = e.target;
-			if (!ta?.matches?.('textarea[name="content"]')) return;
-			e.preventDefault();
-			const dt = e.dataTransfer;
-			handle(ta, dt.getData("text/html"), dt.getData("text/plain"));
-		}, true); */
   });
 </script>

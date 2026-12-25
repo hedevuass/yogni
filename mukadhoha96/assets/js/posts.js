@@ -223,21 +223,19 @@ let Posts = {
         (selector) => {
           const el = document.querySelector(selector);
           if (!el) return;
-  
+      
           const isTitle = selector === Posts.selectors.titleSelector;
-  
+      
           tinymce.init({
             target: el,
             height: isTitle ? 170 : 450,
-  
-            // Разделение на абзацы при нажатии Enter
-            force_br_newlines: false,
-            force_p_newlines: true,
-            forced_root_block: "p",
-  
-            // Строгое ограничение разрешенных тегов средствами самого TinyMCE
+      
+            force_br_newlines: isTitle,
+            force_p_newlines: !isTitle,
+            forced_root_block: isTitle ? "" : "p",
+      
             valid_elements: isTitle
-              ? "p,br,b,i,strong,em"
+              ? "b,i,strong,em,br"
               : "p,br,ul,ol,li,h1,h2,h3,blockquote,img[src|alt|title],a[href|target|title],b,i,strong,em",
   
             plugins: isTitle

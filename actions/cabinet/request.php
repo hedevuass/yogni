@@ -60,8 +60,80 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     $email       = filter_var($_POST['email'] ?? '', FILTER_SANITIZE_EMAIL);
     $name        = htmlspecialchars($_POST['name'] ?? '');
     $contactInfo = htmlspecialchars($_POST['contactInfo'] ?? '');
-    $message     = htmlspecialchars($_POST['message'] ?? '');
+    /* $message     = htmlspecialchars($_POST['message'] ?? ''); */
     $specialist_id = htmlspecialchars($_POST['specialist_id'] ?? '');
+
+    $months_genitive = [
+        1 => 'января',
+        2 => 'февраля',
+        3 => 'марта',
+        4 => 'апреля',
+        5 => 'мая',
+        6 => 'июня',
+        7 => 'июля',
+        8 => 'августа',
+        9 => 'сентября',
+        10 => 'октября',
+        11 => 'ноября',
+        12 => 'декабря',
+    ];
+    
+    $lesson_title  = trim((string)($_POST['lesson_title'] ?? ''));
+    $lesson_start  = trim((string)($_POST['lesson_start'] ?? ''));
+    $teacher_name  = trim((string)($_POST['teacher'] ?? ''));
+    $hall_name     = trim((string)($_POST['hall'] ?? ''));
+    $level_label   = trim((string)($_POST['level_label'] ?? ''));
+    $level_raw     = trim((string)($_POST['level'] ?? ''));
+    
+    if ($level_label === '' && $level_raw !== '') {
+        $level_label = 'L-' . (int)$level_raw;
+    }
+    
+    $lesson_dt_text = '';
+    if ($lesson_start !== '') {
+        try {
+            $dt = new DateTimeImmutable($lesson_start);
+            $day = $dt->format('d');
+            $month = $months_genitive[(int)$dt->format('n')] ?? '';
+            $year = $dt->format('Y');
+            $time = $dt->format('H:i');
+            $lesson_dt_text = "{$day} {$month} {$year} года в {$time}";
+        } catch (Throwable $e) {
+            $lesson_dt_text = '';
+        }
+    }
+    
+    $lesson_message = '';
+    if ($lesson_title !== '' || $lesson_dt_text !== '' || $teacher_name !== '' || $hall_name !== '' || $level_label !== '') {
+        $top_lines = [];
+        if ($lesson_dt_text !== '') {
+            $top_lines[] = $lesson_dt_text;
+        }
+        if ($lesson_title !== '') {
+            $top_lines[] = $lesson_title;
+        }
+    
+        $meta_lines = [];
+        if ($teacher_name !== '') {
+            $meta_lines[] = 'Преподаватель: ' . $teacher_name;
+        }
+        if ($hall_name !== '') {
+            $meta_lines[] = 'Зал: ' . $hall_name;
+        }
+        if ($level_label !== '') {
+            $meta_lines[] = 'Уровень подготовки: ' . $level_label;
+        }
+    
+        $parts = [];
+        if (!empty($top_lines)) {
+            $parts[] = implode("\n", $top_lines);
+        }
+        if (!empty($meta_lines)) {
+            $parts[] = implode("\n", $meta_lines);
+        }
+    
+        $lesson_message = implode("\n", $parts);
+    }
 
     $specialist = get_specialist($specialist_id);
     if ($specialist['company']) {
@@ -95,7 +167,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     $result = add_user_request(
         (int) $_POST['specialist_id'],
         $_POST['name'],
-        $_POST['contactInfo']
+        $_POST['contactInfo'],
+        $lesson_message
     );
 
     $notify_data = [

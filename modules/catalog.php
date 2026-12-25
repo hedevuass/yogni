@@ -807,6 +807,9 @@ $filter = match ((int)$category['classification']) {
 
 $randId = 'id' . bin2hex(random_bytes(6));
 
+/* $specialist = get_specialist($specialist_id);
+$studio_slug = $specialist['slug']; */
+
 $data['specialist_popup'] .= <<<EOF
 <div class="popup write">
   <div class="bg"></div>
@@ -824,6 +827,9 @@ $data['specialist_popup'] .= <<<EOF
                   <div class="invalid-feedback"></div>
                   <input type="hidden" id="specialist_mail" value="{$email}">
                   <input type="hidden" name="specialist_id" id="specialist_id" value="{$specialist_id}">
+              </div>
+              <div class="popup-write_text">
+                <p>Хотите записаться на конкретное занятие? Перейдите <span class="js-desktop-break">в <span><a target="_blank" class="js-studio-schedule-link" href="/studio/#public-schedule">расписание и выберите направление и время.</a></span></span></p>
               </div>
               <div class="field captcha-field">
                 <div class="captcha-row">
@@ -844,14 +850,14 @@ $data['specialist_popup'] .= <<<EOF
                     </div>
                 </div>
                 <div class="captcha-error"></div>
-                </div>
+            </div>
 
               <div class="button">
+                  <button id="send_message_to_specialist" class="popup-btn">Отправить</button>
                   <p>
                       Нажимая “Отправить”, я принимаю изложенное в документах,
                       представленных в разделе сайта “О проекте”.
                   </p>
-                  <button id="send_message_to_specialist" class="popup-btn">Отправить</button>
               </div>
           </div>
       </div>

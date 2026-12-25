@@ -6,10 +6,10 @@ include $_SERVER['DOCUMENT_ROOT'] . '/actions/mail/send_mail.php';
 require_once __DIR__ . '/../../libs/securimage/securimage.php';
 
 $recipient_by_type = [
-    'post' => ['yogoor.ru@mail.ru'],
+    'post' => ['yogoor.ru@mail.ru', 'ignat94140@gmail.com'],
     'photo' => ['yogoor.ru@mail.ru'],
     'banner' => ['yogoor.ru@mail.ru'],
-    'request' => ['yogoor.ru@mail.ru'],
+    'request' => ['yogoor.ru@mail.ru', 'ignat94140@gmail.com'],
     'support' => ['yogoor.ru@mail.ru'],
     'support_user' => ['yogoor.ru@mail.ru'],
 ];
@@ -209,7 +209,7 @@ ob_start();
     <p><strong>Имя автора:</strong> <?= htmlspecialchars($name) ?></p>
     <p><strong>Заголовок:</strong> <?= htmlspecialchars($title) ?></p>
     </p>
-    <p><strong>Текст поста:</strong><br><?= nl2br(htmlspecialchars($text)) ?></p>
+    <p><strong>Текст поста:</strong><br><?= nl2br($text) ?></p>
 
 <?php elseif ($type === 'request'): ?>
 

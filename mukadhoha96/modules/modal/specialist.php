@@ -43,6 +43,13 @@ $userRole = $_SESSION['user_role'] ?? 'editor';
                             aria-controls="content-address" aria-selected="false">Контакты</button>
                     </li>
 
+                    <!-- Расписание -->
+                    <li class="nav-item" role="presentation">
+                        <button class="nav-link" id="tab-schedule" data-bs-toggle="tab"
+                            data-bs-target="#content-schedule" type="button" role="tab"
+                            aria-controls="content-schedule" aria-selected="false">Расписание</button>
+                    </li>
+
                     <!-- 3. Направления работы -->
                     <li class="nav-item" role="presentation">
                         <button class="nav-link" id="tab-specialization" data-bs-toggle="tab"
@@ -458,7 +465,7 @@ $userRole = $_SESSION['user_role'] ?? 'editor';
                     </div>
 
                     <!-- Расписание -->
-                    <label class="form-label mt-5">График работы</label>
+                    <!-- <label class="form-label mt-5">График работы</label>
                     <div class="border p-3 rounded">
                         <?php
                         $days = [
@@ -520,7 +527,7 @@ $userRole = $_SESSION['user_role'] ?? 'editor';
                                 </div>
                             </div>
                         <?php endforeach; ?>
-                    </div>
+                    </div> -->
 
                 </div>
 
@@ -645,32 +652,392 @@ $userRole = $_SESSION['user_role'] ?? 'editor';
                     <?= $equipment_html ?>
                 </div>
 
+                <?php
+                $weekdays_short = ['Пн', 'Вт', 'Ср', 'Чт', 'Пт', 'Сб', 'Вс'];
+                $months_ru = [
+                    1 => 'Январь',
+                    'Февраль',
+                    'Март',
+                    'Апрель',
+                    'Май',
+                    'Июнь',
+                    'Июль',
+                    'Август',
+                    'Сентябрь',
+                    'Октябрь',
+                    'Ноябрь',
+                    'Декабрь',
+                ];
+
+                // часовой пояс, в котором определяем «сегодня» (TODO: брать из настроек сайта/специалиста)
+                $tz = new DateTimeZone('Europe/Moscow');
+
+                $today         = new DateTimeImmutable('today', $tz);
+                $selected_date = $today; // позже: из $_GET['date']
+                $week_monday   = $selected_date->modify('monday this week'); // лента всегда начинается с понедельника
+                $strip_days    = 9;
+
+                $today_ymd    = $today->format('Y-m-d');
+                $selected_ymd = $selected_date->format('Y-m-d');
+
+                // заголовок над лентой: «Октябрь 2026» или «Октябрь – Ноябрь 2026»
+                $month_title = function (DateTimeImmutable $from, int $days) use ($months_ru): string {
+                    $to = $from->modify('+' . ($days - 1) . ' days');
+                    $a = $months_ru[(int)$from->format('n')];
+                    $b = $months_ru[(int)$to->format('n')];
+                    if ($from->format('Y-m') === $to->format('Y-m')) return $a . ' ' . $from->format('Y');
+                    if ($from->format('Y') === $to->format('Y'))     return $a . ' – ' . $b . ' ' . $from->format('Y');
+                    return $a . ' ' . $from->format('Y') . ' – ' . $b . ' ' . $to->format('Y');
+                };
+
+                // статусы: done | closed | open
+                $status_labels = [
+                    'done'   => 'Проведено',
+                    'closed' => 'Запись закрыта',
+                    'open'   => 'Запись идёт',
+                ];
+
+                $tomorrow_ymd = $today->modify('+1 day')->format('Y-m-d');
+
+                $now = new DateTimeImmutable('now', $tz);
+                if (!empty($specialist['slug'])) {
+                    $specialistUrl = '/studio/' . $specialist['slug'];
+                } else {
+                    $specialistUrl = '/studio/' . $specialist_id;
+                }
+                $range_end = $week_monday->modify('+' . ($strip_days - 1) . ' days');
+
+                $db_lessons = get_schedule_lessons($specialist_id, $week_monday->format('Y-m-d'), $range_end->format('Y-m-d'), $now);
+
+                $e = fn($s) => htmlspecialchars((string)$s, ENT_QUOTES, 'UTF-8');
+
+                $popup_statuses = ['done' => 'Проведено', 'open' => 'Запись идёт', 'closed' => 'Запись закрыта'];
+                $menu = get_services_for_menu();
+
+                $all_services = [];
+                $parent_ids   = [];
+                foreach ($menu as $by_parent) {
+                    foreach ($by_parent as $p_id => $services) {
+                        foreach ($services as $service) {
+                            $all_services[$service['id']] = $service;
+                            if ((int)$service['p_id'] > 0) $parent_ids[(int)$service['p_id']] = true;
+                        }
+                    }
+                }
+
+                // в список идут только конечные направления (у которых нет дочерних),
+                // порядок как в меню: сначала sort_order, затем название
+                $leaf_services = array_filter($all_services, fn($s) => !isset($parent_ids[(int)$s['id']]));
+                usort($leaf_services, fn($a, $b) => [$a['sort_order'], $a['title']] <=> [$b['sort_order'], $b['title']]);
+
+                $dicts = get_schedule_dicts($specialist);
+
+                $popup_directions = $dicts['directions'];
+                $popup_teachers   = $dicts['teachers'];
+                $popup_halls      = $dicts['halls'];
+
+                $popup_levels   = [1 => 'L-1 (начальный)', 2 => 'L-2 (лёгкий)', 3 => 'L-3 (средний)', 4 => 'L-4 (интенсивный)'];
+                $popup_forbidden_words = [];
+
+                // время начала: шаг 15 минут
+                $popup_times = [];
+                for ($m = 0; $m < 24 * 60; $m += 15) {
+                    $t = sprintf('%02d:%02d', intdiv($m, 60), $m % 60);
+                    $popup_times[$t] = $t;
+                }
+                $popup_durations = [];
+                for ($m = 15; $m <= 180; $m += 15) {
+                    $popup_durations[$m] = $m . ' мин';
+                }
+
+                $opts = function (array $items, ?string $placeholder = null, $selectedValue = null) use ($e): string {
+                    $selectedStr = $selectedValue !== null ? (string)$selectedValue : null;
+                    $hasSelected = $selectedStr !== null && $selectedStr !== '' && array_key_exists($selectedStr, $items);
+
+                    $html = $placeholder !== null
+                        ? '<option value=""' . (!$hasSelected ? ' selected' : '') . ' disabled hidden>' . $e($placeholder) . '</option>'
+                        : '';
+
+                    foreach ($items as $value => $label) {
+                        $valStr = (string)$value;
+                        $isSel = ($selectedStr !== null && $valStr === $selectedStr) ? ' selected' : '';
+                        $html .= '<option value="' . $e($valStr) . '"' . $isSel . '>' . $e($label) . '</option>';
+                    }
+                    return $html;
+                };
+
+                $lessons_by_date = [];
+                for ($i = 0; $i < $strip_days; $i++) {
+                    $ymd = $week_monday->modify("+$i days")->format('Y-m-d');
+
+                    $lessons_by_date[$ymd] = array_map(function ($r) use ($popup_teachers) {
+                        return [
+                            'id'           => $r['id'],
+                            'time'         => $r['time'],
+                            'duration'     => $r['duration'],
+                            'status'       => $r['status'],
+                            'title'        => $r['custom_title'] ?: ($r['service_title'] ?? ''),
+                            'trainer'      => $popup_teachers[$r['employee_id']] ?? '',
+                            // данные для попапа редактирования
+                            'direction'    => $r['service_id'] ?: 'custom',
+                            'custom_title' => $r['custom_title'] ?? '',
+                            'teacher'      => $r['employee_id'],
+                            'hall'         => $r['room_idx'],
+                            'level'        => $r['level'],
+                        ];
+                    }, $db_lessons[$ymd] ?? []);
+                }
+
+                /* ------------------------------------------------------------------
+- Лента дней
+- ------------------------------------------------------------------ */
+                $days_html = '';
+                for ($i = 0; $i < $strip_days; $i++) {
+                    $d   = $week_monday->modify("+$i days");
+                    $ymd = $d->format('Y-m-d');
+
+                    $cls = 'schedule-day';
+                    if ($ymd < $today_ymd)       $cls .= ' schedule-day--past';
+                    elseif ($ymd === $today_ymd) $cls .= ' schedule-day--today';
+                    else                         $cls .= ' schedule-day--future';
+                    if ($ymd === $selected_ymd)  $cls .= ' schedule-day--selected';
+
+                    $days_html .= '
+        <button type="button" class="' . $cls . '" data-date="' . $ymd . '">
+            <span class="schedule-day__name">' . $weekdays_short[(int)$d->format('N') - 1] . '</span>
+            <span class="schedule-day__num">' . $d->format('j') . '</span>
+        </button>';
+                }
+
+                $render_lesson_card = function (array $lesson, int $idx) use (
+                    $e,
+                    $opts,
+                    $popup_statuses,
+                    $popup_times,
+                    $popup_durations,
+                    $popup_directions,
+                    $popup_teachers,
+                    $popup_halls,
+                    $popup_levels,
+                    $status_labels
+                ): string {
+                    $lessonId    = (int)($lesson['id'] ?? 0);
+                    $statusVal   = (string)($lesson['status'] ?? '');
+                    $timeVal     = substr((string)($lesson['time'] ?? ''), 0, 5);
+                    $durationVal = (string)($lesson['duration'] ?? '');
+                    $dirVal      = (string)($lesson['direction'] ?? '');
+                    $customTitle = (string)($lesson['custom_title'] ?? '');
+                    $teacherVal  = (string)($lesson['teacher'] ?? '');
+                    $hallVal     = (string)($lesson['hall'] ?? '');
+                    $levelVal    = (string)($lesson['level'] ?? '');
+
+                    $statusesForSelect = $popup_statuses;
+                    if ($statusVal !== '' && !isset($statusesForSelect[$statusVal])) {
+                        $statusesForSelect = [$statusVal => ($status_labels[$statusVal] ?? $statusVal)] + $statusesForSelect;
+                    }
+
+                    $isCustomSelected = ($dirVal === 'custom');
+                    $customHiddenClass = $isCustomSelected ? '' : ' d-none';
+                    $customTitleValue = $customTitle !== '' ? $customTitle : ($isCustomSelected ? (string)($lesson['title'] ?? '') : '');
+
+                    $hasExtra = ($teacherVal !== '' || $hallVal !== '' || $levelVal !== '');
+                    $extraClass = ' d-none';
+                    $toggleText = 'Развернуть';
+
+                    return '
+        <div class="d-flex align-items-start gap-3 border-bottom py-4 schedule-lesson-row" data-lesson-id="' . $lessonId . '">
+            <input type="checkbox"
+                class="form-check-input border-dark flex-shrink-0 mt-4 schedule-lesson-check"
+                value="' . $lessonId . '"
+                aria-label="Выбрать занятие">
+
+            <div class="flex-grow-1">
+                <div class="row g-3 mb-2">
+                    <div class="col-md-6">
+                        <label class="form-label small text-muted mb-1">Статус</label>
+                        <select class="form-select form-select-sm" name="status">
+                            ' . $opts($statusesForSelect, '--:--', $statusVal) . '
+                        </select>
+                    </div>
+                    <div class="col-6 col-md-3">
+                        <label class="form-label small text-muted mb-1">Начало</label>
+                        <select class="form-select form-select-sm" name="time">
+                            ' . $opts($popup_times, '--:--', $timeVal) . '
+                        </select>
+                    </div>
+                    <div class="col-6 col-md-3">
+                        <label class="form-label small text-muted mb-1">Длительность</label>
+                        <select class="form-select form-select-sm" name="duration">
+                            ' . $opts($popup_durations, '--:--', $durationVal) . '
+                        </select>
+                    </div>
+                </div>
+
+                <div class="row g-3 align-items-end">
+                    <div class="col-md-6">
+                        <label class="form-label small text-muted mb-1">Направление занятия</label>
+                        <select class="form-select form-select-sm" name="direction">
+                            ' . $opts($popup_directions, '--:--', $dirVal) . '
+                            <option value="custom"' . ($isCustomSelected ? ' selected' : '') . '>Нет в списке</option>
+                        </select>
+                    </div>
+                    <div class="col-md-6 schedule-custom-title-wrap' . $customHiddenClass . '">
+                        <input type="text"
+                            class="form-control form-control-sm"
+                            name="custom_title"
+                            value="' . $e($customTitleValue) . '"
+                            placeholder="Название направления">
+                    </div>
+                </div>
+
+                <div class="row g-3 mt-1 schedule-lesson-extra' . $extraClass . '">
+                    <div class="col-md-4">
+                        <label class="form-label small text-muted mb-1">Преподаватель</label>
+                        <select class="form-select form-select-sm" name="teacher">
+                            ' . $opts($popup_teachers, '--:--', $teacherVal) . '
+                        </select>
+                    </div>
+                    <div class="col-md-4">
+                        <label class="form-label small text-muted mb-1">Зал</label>
+                        <select class="form-select form-select-sm" name="hall">
+                            ' . $opts($popup_halls, '--:--', $hallVal) . '
+                        </select>
+                    </div>
+                    <div class="col-md-4">
+                        <label class="form-label small text-muted mb-1">Уровень подготовки</label>
+                        <select class="form-select form-select-sm" name="level">
+                            ' . $opts($popup_levels, '--:--', $levelVal) . '
+                        </select>
+                    </div>
+                </div>
+
+                <div class="d-flex justify-content-end mt-2">
+                    <a href="#" class="small text-primary text-decoration-underline schedule-toggle-item">' . $toggleText . '</a>
+                </div>
+            </div>
+        </div>';
+                };
+
+                $days_content_html = '';
+                foreach ($lessons_by_date as $ymd => $dayLessons) {
+                    $isHidden = ($ymd !== $selected_ymd) ? ' hidden' : '';
+                    $rowsHtml = '';
+
+                    if (!empty($dayLessons)) {
+                        foreach ($dayLessons as $idx => $lesson) {
+                            $rowsHtml .= $render_lesson_card($lesson, $idx);
+                        }
+                    } else {
+                        $rowsHtml = '<div class="text-muted py-4 schedule-empty">Расписание на день не заполнено.</div>';
+                    }
+
+                    $days_content_html .= '
+        <div class="schedule-day-content" data-date="' . $e($ymd) . '"' . $isHidden . '>
+            ' . $rowsHtml . '
+        </div>';
+                }
+                ?>
+
+                <div class="tab-pane fade" id="content-schedule" role="tabpanel" aria-labelledby="tab-schedule">
+                    <div class="schedule-section mb-4" data-specialist-id="<?= $specialist_id ?>">
+                        <!-- Шапка календаря: месяц и лента дней -->
+                        <div class="mb-3">
+                            <div class="py-3">
+                                <div class="d-flex align-items-center justify-content-center position-relative mb-2">
+                                    <h5 class="mb-0 fw-semibold" id="schedule-month-title"><?= $e($month_title($week_monday, $strip_days)) ?></h5>
+                                    <button type="button"
+                                        class="btn btn-sm position-absolute end-0"
+                                        id="schedule-calendar-btn"
+                                        title="Выбрать дату"
+                                        aria-label="Выбрать дату">
+                                        <span class="icon icon-calendar"></span>
+                                    </button>
+                                </div>
+
+                                <div class="schedule-week"
+                                    data-today="<?= $e($today_ymd) ?>"
+                                    data-start="<?= $e($week_monday->format('Y-m-d')) ?>"
+                                    data-selected="<?= $e($selected_ymd) ?>"
+                                    data-days="<?= (int)$strip_days ?>">
+                                    <button type="button" class="schedule-week__arrow" data-dir="-1" aria-label="Назад">
+                                        <span class="icon icon-arrow-left"><img src="/assets/img/cabinet/arrow-left-class.svg" alt=""></span>
+                                    </button>
+                                    <div class="schedule-week__days">
+                                        <?= $days_html ?>
+                                    </div>
+                                    <button type="button" class="schedule-week__arrow" data-dir="1" aria-label="Вперёд">
+                                        <span class="icon icon-arrow-right"><img src="/assets/img/cabinet/arrow-right-class.svg" alt=""></span>
+                                    </button>
+                                </div>
+                            </div>
+                        </div>
+
+                        <!-- Панель действий над выбранными занятиями -->
+                        <div class="d-flex flex-wrap align-items-center gap-2 mb-4">
+                            <span class="me-1">Действие:</span>
+                            <button type="button" class="btn btn-sm btn-outline-primary schedule-copy" disabled>Копировать</button>
+                            <button type="button" class="btn btn-sm btn-outline-secondary schedule-paste" disabled>Вставить</button>
+                            <button type="button" class="btn btn-sm btn-outline-danger schedule-delete" disabled>Удалить</button>
+                        </div>
+
+                        <!-- Заголовок выбранного дня -->
+                        <div class="d-flex flex-wrap align-items-baseline justify-content-between gap-2">
+                            <div class="d-flex flex-wrap align-items-baseline gap-2">
+                                <h5 class="mb-0 fw-semibold" id="schedule-selected-date-title"><?= $e($weekdays_short[(int)$selected_date->format('N') - 1] . ', ' . $selected_date->format('d.m.Y')) ?></h5>
+                                <a href="#" class="small text-decoration-underline text-secondary schedule-toggle-all">(развернуть все)</a>
+                            </div>
+                            <div class="small">
+                                <a href="#" class="text-decoration-underline schedule-select-all">Выбрать все</a>
+                                <span class="text-muted">/</span>
+                                <a href="#" class="text-decoration-underline schedule-reset-selection">Сбросить</a>
+                            </div>
+                        </div>
+
+                        <!-- Список занятий по дням -->
+                        <div id="schedule-lessons-list" class="schedule-lesson-item mb-3">
+                            <?= $days_content_html ?>
+                        </div>
+
+                        <template id="schedule-admin-row-tpl">
+                            <?= $render_lesson_card([], 0) ?>
+                        </template>
+
+                        <!-- Кнопка добавления занятия -->
+                        <div class="mt-3">
+                            <button type="button" class="btn btn-primary" id="schedule-add-lesson">Добавить занятие</button>
+                        </div>
+                    </div>
+                </div>
+
                 <!-- Сотрудники -->
                 <div class="tab-pane fade" id="content-company" role="tabpanel" aria-labelledby="tab-additional">
                     <div class="border p-3 rounded" id="employees-container">
                         <?php foreach ($specialist['employees'] as $index => $employee): ?>
                             <div class="employee-wrapper mb-3">
+                                <!-- Передаем реальный ID сотрудника в дата-атрибут или скрытое поле -->
                                 <div class="row align-items-center mb-3" data-employee="<?= $employee['id'] ?>">
+
+                                    <!-- СКРЫТОЕ ПОЛЕ С ID СОТРУДНИКА -->
+                                    <input type="hidden" name="employees[<?= $index ?>][id]" value="<?= $employee['id'] ?>">
+
                                     <!-- Основная информация -->
                                     <div class="col-md-7">
                                         <div class="row">
                                             <div class="col-md-4">
                                                 <label for="employee-name-<?= $index ?>" class="form-label">Имя</label>
-                                                <input type="text" name="employees[<?= $employee['id'] ?>][name]"
+                                                <input type="text" name="employees[<?= $index ?>][name]"
                                                     class="form-control" id="employee-name-<?= $index ?>"
                                                     value="<?= htmlspecialchars($employee['name']) ?>">
                                             </div>
                                             <div class="col-md-4">
-                                                <label for="employee-lastname-<?= $index ?>"
-                                                    class="form-label">Фамилия</label>
-                                                <input type="text" name="employees[<?= $employee['id'] ?>][lastname]"
+                                                <label for="employee-lastname-<?= $index ?>" class="form-label">Фамилия</label>
+                                                <input type="text" name="employees[<?= $index ?>][lastname]"
                                                     class="form-control" id="employee-lastname-<?= $index ?>"
                                                     value="<?= htmlspecialchars($employee['lastname']) ?>">
                                             </div>
                                             <div class="col-md-4">
-                                                <label for="employee-post-<?= $index ?>"
-                                                    class="form-label">Должность</label>
-                                                <input type="text" name="employees[<?= $employee['id'] ?>][post]"
+                                                <label for="employee-post-<?= $index ?>" class="form-label">Должность</label>
+                                                <input type="text" name="employees[<?= $index ?>][post]"
                                                     class="form-control" id="employee-post-<?= $index ?>"
                                                     value="<?= htmlspecialchars($employee['post']) ?>">
                                             </div>
@@ -693,9 +1060,13 @@ $userRole = $_SESSION['user_role'] ?? 'editor';
                                     <div class="col-3 mt-4">
                                         <button type="button" class="btn btn-sm btn-outline-secondary upload-employee-btn">Изменить</button>
                                         <button type="button" class="btn btn-sm btn-danger remove-employee-btn">Удалить</button>
-                                        <input type="file" name="employees[<?= $employee['id'] ?>][photo]" class="employee-file-input form-control d-none">
+
+                                        <!-- Файловый инпут БЕЗ жесткого ID в ключе -->
+                                        <input type="file" name="employees[<?= $index ?>][photo]" class="employee-file-input form-control d-none">
+
+                                        <!-- Скрытое поле для передачи текущего фото, если новое не выбрано -->
                                         <?php if (!empty($employee['photo'])): ?>
-                                            <input type="hidden" name="employees[<?= $employee['id'] ?>][photo]" value="<?= htmlspecialchars($employee['photo']) ?>">
+                                            <input type="hidden" name="employees[<?= $index ?>][photo_existing]" value="<?= htmlspecialchars($employee['photo']) ?>">
                                         <?php endif; ?>
                                     </div>
                                 </div>
@@ -2168,7 +2539,7 @@ $userRole = $_SESSION['user_role'] ?? 'editor';
                                                             <a href="tel:<?= htmlspecialchars(preg_replace('/[^\d+]/', '', $r['phone'])) ?>"><?= htmlspecialchars($r['phone']) ?></a>
                                                         <?php endif; ?>
                                                     </p>
-                                                    <p class="mb-0"><strong>Информация о занятии:</strong>
+                                                    <p class="mb-0"><strong>Информация о занятии:</strong><br>
                                                         <span class="text-break"><?= nl2br(htmlspecialchars($r['message'])) ?></span>
                                                     </p>
                                                 </div>

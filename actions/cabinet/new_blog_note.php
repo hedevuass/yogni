@@ -231,7 +231,7 @@ if (isset($_POST['blog_id']) && isset($_POST['is_edit'])) {
         // Запись или обновление данных в БД (ключ 'photo' будет передан внутри $data)
         if (empty($json['error'])) {
             $data['content'] = htmlspecialchars($normalized_content, ENT_QUOTES, 'UTF-8');
-            $data['title']   = $normalized_title; // в заголовке HTML запрещён полностью, кодировать не нужно
+            $data['title']   = htmlspecialchars($normalized_title, ENT_QUOTES, 'UTF-8');
         
             if ($data['is_edit'] == 'false') {
                 $article_id = intval(create_article($data));

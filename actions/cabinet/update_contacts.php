@@ -28,10 +28,10 @@ if (isset($_POST['phone'])) {
         $data['how_to_get'] = null;
 
     // Валидация email
-    if ($data['email']) {
-        $data['email'] = filter_var($data['email'], FILTER_SANITIZE_EMAIL);
-        if (!filter_var($data['email'], FILTER_VALIDATE_EMAIL))
-            $json['error']['email'] = 'Некорректный email';
+    $data['email'] = filter_var(trim($data['email'] ?? ''), FILTER_SANITIZE_EMAIL);
+
+    if (!filter_var($data['email'], FILTER_VALIDATE_EMAIL)) {
+        $json['error']['email'] = 'Укажите корректный email';
     }
     $data['coordinates'] = '';
 

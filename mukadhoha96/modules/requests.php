@@ -79,8 +79,13 @@ function render_requests_table(array $requests, ?int $limit = null): string
                         $isNew = $statusKey === 'new';
                         $ts = strtotime($req['created_at']);
                         $message = (string)$req['message'];
-                        $flat = trim(preg_replace('/\s+/u', ' ', $message));
-                        $isLong = mb_strlen($flat) > 100;
+                        $normalized = preg_replace('/[^\S\r\n]+/u', ' ', $message);
+                        $normalized = preg_replace("/\r\n?|\n+/u", "\n", trim($normalized));
+
+                        $lines = $normalized !== '' ? explode("\n", $normalized) : [];
+                        $maxLines = 2;
+                        $isLong = count($lines) > $maxLines;
+                        $shortMsg = implode("\n", array_slice($lines, 0, $maxLines)) . ($isLong ? '' : '');
 
                         // данные специалиста нужны только для новых заявок (кнопка «Отправить»)
                         $specialist_name = '';
@@ -139,7 +144,7 @@ function render_requests_table(array $requests, ?int $limit = null): string
                             </td>
                             <td class="col-3 input-message" data-message="<?= htmlspecialchars($message) ?>">
                                 <?php if ($isLong): ?>
-                                    <div class="req-msg-short"><?= htmlspecialchars(mb_strimwidth($flat, 0, 100, '…')) ?></div>
+                                    <div class="req-msg-short" style="white-space: pre-line;"><?= htmlspecialchars($shortMsg, ENT_QUOTES, 'UTF-8') ?></div>
                                     <div class="req-msg-full d-none" style="white-space: pre-line;"><?= htmlspecialchars($message) ?></div>
                                     <a href="#" class="req-msg-toggle">Развернуть</a>
                                 <?php else: ?>

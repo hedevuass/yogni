@@ -109,7 +109,7 @@ if(isset($theme_name)) {
     $themes_btn_class = '';
     $themes_btn_text = $theme_name;
 }
-$data['themes_mobile'] = '<div class="mobile-theme-btn '.$themes_btn_class.'"><span class="theme-btn-text">'.$themes_btn_text.'</span> <div class="delete-theme"></div></div>';
+/* $data['themes_mobile'] = '<div class="mobile-theme-btn '.$themes_btn_class.'"><span class="theme-btn-text">'.$themes_btn_text.'</span> <div class="delete-theme"></div></div>'; */
 
 $data['themes_list_mobile'] = '';
 //разделы юристов

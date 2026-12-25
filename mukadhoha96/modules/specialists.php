@@ -38,7 +38,7 @@
           <tr>
             <td style="width:4%;">ID</td>
             <td style="width:8%;">Фотография</td>
-            <td style="width:12%;">Наименование</td>
+            <td style="width:11%;">Наименование</td>
             <td style="width:8%;">Email</td>
             <td style="width:8%;">Телефон</td>
             <td style="width:8%;">Категория</td>
@@ -46,7 +46,7 @@
             <td style="width:6%;">Оценка</td>
             <td style="width:6%;">Рейтинг</td>
             <td style="width:8%;">Регистрация</td>
-            <td style="width:8%;">Активация</td>
+            <td style="width:8.5%;">Активация</td>
             <td style="width:16%;">Действие</td>
           </tr>
         </thead>

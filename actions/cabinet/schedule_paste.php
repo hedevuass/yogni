@@ -24,7 +24,6 @@ $re   = '/^\d{4}-\d{2}-\d{2}$/';
 if (!preg_match($re, $from) || !strtotime($from) || !preg_match($re, $to) || !strtotime($to)) {
     fail('Некорректная дата');
 }
-if ($from === $to) fail('Нельзя вставить занятия в тот же день');
 
 $now   = new DateTimeImmutable('now', new DateTimeZone('Europe/Moscow'));
 $dicts = get_schedule_dicts($specialist);
@@ -38,9 +37,9 @@ $skipped = 0;
 $skip_reasons = [];
 foreach ($source as $row) {
     $in = [
-        'status'       => $row['status'],
+        'status'       => ($row['status'] === 'done') ? 'open' : $row['status'],
         'date'         => $to,
-        'time'         => substr($row['start_time'], 0, 5),   // HH:MM
+        'time'         => substr($row['start_time'], 0, 5),
         'duration'     => $row['duration_min'],
         'direction'    => !empty($row['service_id']) ? (string)$row['service_id'] : 'custom',
         'custom_title' => $row['custom_title'] ?? '',
@@ -59,13 +58,16 @@ foreach ($source as $row) {
 
 if (!$ready) {
     error_log('schedule_paste skipped: ' . json_encode($skip_reasons, JSON_UNESCAPED_UNICODE));
-    fail('Ни одно занятие нельзя вставить: время уже прошло или данные устарели');
+    fail('Ни одно занятие нельзя вставить (время уже прошло или данные устарели - удалена информация об указанном в занятии зале, направлении или преподавателе)');
 }
 
 $lessons = [];
 foreach ($ready as $data) {
     $id = add_schedule_lesson($specialist_id, $data);
-    if (!$id) { $skipped++; continue; }
+    if (!$id) {
+        $skipped++;
+        continue;
+    }
     $lessons[] = [
         'id'   => (int)$id,
         'data' => [
@@ -82,4 +84,21 @@ foreach ($ready as $data) {
     ];
 }
 
-echo json_encode(['success' => true, 'lessons' => $lessons, 'skipped' => $skipped], JSON_UNESCAPED_UNICODE);
+$inserted = count($lessons);
+if ($inserted === 0) {
+    fail('Не удалось сохранить занятия');
+}
+
+$message = null;
+if ($skipped > 0) {
+    error_log('schedule_paste partial skip: ' . json_encode($skip_reasons, JSON_UNESCAPED_UNICODE));
+    $message = "Вставлено занятий: {$inserted} Не вставлено занятий: {$skipped} (время уже прошло или данные устарели - удалена информация об указанном в занятии зале, направлении или преподавателе)";
+}
+
+echo json_encode([
+    'success'  => true,
+    'lessons'  => $lessons,
+    'inserted' => $inserted,
+    'skipped'  => $skipped,
+    'message'  => $message,
+], JSON_UNESCAPED_UNICODE);

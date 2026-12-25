@@ -13,7 +13,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     }
 
     // Удаляем отзыв по ID
-    $deleted = $data_base->delete("DELETE FROM dt_specialist_review_all WHERE id = ?", [$review_id]);
+    $deleted = $data_base->delete("DELETE FROM dt_specialist_review WHERE id = ?", [$review_id]);
 
     if ($deleted) {
         echo json_encode(["success" => true]);

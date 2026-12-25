@@ -181,7 +181,7 @@ function blog_info_block(array $user)
     $count = 0;
     $views = 0;
     $rating = is_null($user['rating']) ? 0 : round($user['rating'], 1);
-    $status = 'Не ведется';
+    $status = 'Не ведётся';
     $status_class = 'red-dot';
 
     if ($blog_id !== null || $count < 0) {
@@ -190,7 +190,7 @@ function blog_info_block(array $user)
         $views = $views_db['SUM(views)'] ?? '0';
 
         if ($count > 0) {
-            $status = 'Ведется';
+            $status = 'Ведётся';
             $status_class = 'blue-dot';
         }
     }

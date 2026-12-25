@@ -1,4 +1,7 @@
 <style>
+  html {
+    scroll-behavior: smooth;
+  }
   .title-end-nowrap {
     white-space: nowrap;
     display: inline;
@@ -24,6 +27,186 @@
       padding: 24px 20px 30px;
     }
   }
+
+
+.flatpickr-day {
+  border-radius: 50% !important;
+}
+
+.flatpickr-day.flatpickr-disabled {
+  -webkit-box-shadow: none !important;
+  box-shadow: none !important;
+  background: transparent !important;
+}
+
+.flatpickr-months .flatpickr-prev-month,
+.flatpickr-months .flatpickr-next-month {
+  position: static !important;
+}
+
+.flatpickr-current-month .numInputWrapper {
+  width: 5ch !important;
+}
+
+.flatpickr-months .flatpickr-prev-month.flatpickr-disabled,
+.flatpickr-months .flatpickr-next-month.flatpickr-disabled {
+  display: block !important;
+}
+.numInputWrapper span.arrowUp,
+.numInputWrapper span.arrowDown {
+  display: none !important;
+}
+
+.flatpickr-months .flatpickr-prev-month.flatpickr-prev-month,
+.flatpickr-months .flatpickr-next-month.flatpickr-next-month {
+  align-content: center !important;
+}
+
+.flatpickr-month {
+  justify-content: center !important;
+  background: unset !important;
+}
+
+.flatpickr-day.nextMonthDay,
+.flatpickr-day.prevMonthDay:not(.flatpickr-disabled) {
+  color: #393939 !important;
+}
+
+.flatpickr-day.disabled-red,
+.flatpickr-day.flatpickr-disabled {
+  cursor: not-allowed;
+  color: rgba(57, 57, 57, 0.1) !important;
+}
+
+.range-highlight {
+  background: #cbcaca91 !important;
+}
+
+/* Контейнер для кнопок */
+.flatpickr-buttons-container {
+  display: flex;
+  justify-content: center;
+  gap: 16px;
+  padding: 36px 0 41px;
+}
+
+/* Кнопка "Подтвердить" */
+.flatpickr-confirm-btn {
+  width: 120px;
+  height: 32px;
+  background-color: #f8a3aa;
+  color: #ffffff;
+  border: none;
+  border-radius: 8px;
+  cursor: pointer;
+  text-align: center;
+  font-size: 12px;
+}
+
+.flatpickr-confirm-btn:hover {
+  background-color: #d88087;
+}
+
+/* Кнопка "Сбросить" */
+.flatpickr-reset-btn {
+  width: 120px;
+  height: 32px;
+  background-color: #f8a3aa26;
+  color: #f8a3aa;
+  border: none;
+  border-radius: 8px;
+  cursor: pointer;
+  text-align: center;
+  font-size: 12px;
+}
+
+.flatpickr-reset-btn:hover {
+  background-color: #f8a3aa59;
+  color: #f8a3aa;
+}
+
+.flatpickr-day.selected {
+  border-color: transparent !important;
+}
+
+.flatpickr-calendar.schedule-flatpickr
+  .flatpickr-day.schedule-picker-past:not(.selected) {
+  background: transparent;
+  border-color: transparent;
+  color: #7d7d7d;
+}
+
+@media (hover: hover) {
+  .flatpickr-calendar.schedule-flatpickr
+    .flatpickr-day.schedule-picker-past:not(.selected):hover,
+  .flatpickr-calendar.schedule-flatpickr
+    .flatpickr-day.schedule-picker-past.prevMonthDay:not(.selected):hover,
+  .flatpickr-calendar.schedule-flatpickr
+    .flatpickr-day.schedule-picker-past.nextMonthDay:not(.selected):hover {
+    background: #e4e5ea !important;
+    border-color: #e4e5ea !important;
+  }
+  .flatpickr-calendar.schedule-flatpickr
+    .flatpickr-day.schedule-picker-past:not(.selected):hover {
+    background: #e4e5ea; /* чуть темнее при наведении */
+    border-color: #e4e5ea;
+  }
+}
+
+.flatpickr-calendar.schedule-flatpickr
+  .flatpickr-day.schedule-picker-past:not(.selected),
+.flatpickr-calendar.schedule-flatpickr
+  .flatpickr-day.schedule-picker-past.prevMonthDay:not(.selected),
+.flatpickr-calendar.schedule-flatpickr
+  .flatpickr-day.schedule-picker-past.nextMonthDay:not(.selected),
+.flatpickr-calendar.schedule-flatpickr
+  .flatpickr-day.schedule-picker-past:not(.selected):hover,
+.flatpickr-calendar.schedule-flatpickr
+  .flatpickr-day.schedule-picker-past.prevMonthDay:not(.selected):hover,
+.flatpickr-calendar.schedule-flatpickr
+  .flatpickr-day.schedule-picker-past.nextMonthDay:not(.selected):hover,
+.flatpickr-calendar.schedule-flatpickr
+  .flatpickr-day.schedule-picker-past:not(.selected):focus {
+  background: transparent !important;
+  border-color: transparent !important;
+  color: rgba(57, 57, 57, 0.1) !important;
+  cursor: default;
+}
+
+.flatpickr-calendar.schedule-flatpickr
+  .flatpickr-day.schedule-picker-today:not(.selected) {
+  background: #fbe4d0;
+  border-color: #fbe4d0;
+  color: #1f2328;
+}
+/* родная подсветка «сегодня» у flatpickr (по часам браузера) отключена */
+.flatpickr-calendar.schedule-flatpickr
+  .flatpickr-day.today:not(.schedule-picker-today):not(.selected) {
+  border-color: transparent;
+}
+
+/* выбранный день — фиолетовый */
+.flatpickr-calendar.schedule-flatpickr .flatpickr-day.selected,
+.flatpickr-calendar.schedule-flatpickr .flatpickr-day.selected:hover,
+.flatpickr-calendar.schedule-flatpickr .flatpickr-day.selected:focus {
+  background: #c0629b !important;
+  border-color: #c0629b !important;
+  color: #fff !important;
+}
+@media (max-width: 640px) {
+    .flatpickr-calendar.schedule-flatpickr.open {
+        position: absolute !important;
+        top: var(--sch-cal-top, 120px) !important;
+        left: 50% !important;
+        right: auto !important;
+        bottom: auto !important;
+        margin: 0 !important;
+        transform: translateX(-50%) !important;
+        animation: none !important;
+        max-width: calc(100vw - 32px);
+        z-index: 10001;
+    }
+}
 </style>
 <script type="text/javascript">
   (function(m,e,t,r,i,k,a){
@@ -125,13 +308,13 @@
           </div>
           <!--data:captcha_review--><!--data:captcha_review-->
           <div class="button">
+            <button type="submit" id="btn6" class="other filter popup-btn">
+              Отправить
+            </button>
             <p>
               Нажимая “Отправить”, я принимаю изложенное в документах,
               представленных в разделе сайта “О проекте”.
             </p>
-            <button type="submit" id="btn6" class="other filter popup-btn">
-              Отправить
-            </button>
           </div>
         </div>
       </form>
@@ -165,6 +348,9 @@
   </div>
 </div>
 
+<link rel="stylesheet" href="/assets/flatpickr/dist/flatpickr.min.css" />
+<script src="/assets/flatpickr/dist/flatpickr.min.js"></script>
+<script src="/assets/flatpickr/dist/l10n/ru.js"></script>
 <script src="/libs/securimage/securimage.js"></script>
 <script>
   document.getElementById('captcha_refresh').addEventListener('click', function (e) {
@@ -172,4 +358,47 @@
     // используем библиотечную функцию, она поменяет id и src корректно
     securimageRefreshCaptcha('captcha', '');
   });
+  window.addEventListener('load', () => {
+  const urlParams = new URLSearchParams(window.location.search);
+  
+  if (urlParams.has('schedule') || urlParams.has('shedule')) {
+    const targetBlock = document.querySelector('.public-schedule');
+    
+    if (targetBlock) {
+      setTimeout(() => {
+        const elementPosition = targetBlock.getBoundingClientRect().top + window.pageYOffset;
+        const isDesktop = window.innerWidth > 1024;
+        const offset = isDesktop ? 0 : 45;
+        const targetPosition = elementPosition - offset;
+
+        const startPosition = window.pageYOffset;
+        const distance = targetPosition - startPosition;
+        const duration = 600;
+        
+        const startTime = performance.now();
+
+        function animation(currentTime) {
+          const timeElapsed = currentTime - startTime;
+          const progress = Math.min(timeElapsed / duration, 1);
+          
+          const run = easeInOutCubic(progress) * distance + startPosition;
+          
+          window.scrollTo(0, run);
+          
+          if (timeElapsed < duration) {
+            requestAnimationFrame(animation);
+          }
+        }
+
+        function easeInOutCubic(t) {
+          return t < 0.5 
+            ? 4 * t * t * t 
+            : 1 - Math.pow(-2 * t + 2, 3) / 2;
+        }
+
+        requestAnimationFrame(animation);
+      }, 100);
+    }
+  }
+});
 </script>

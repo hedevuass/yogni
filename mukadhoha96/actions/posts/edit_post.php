@@ -10,9 +10,12 @@ if (isset($_POST['id'])) {
     $data = [];
 
     foreach ($_POST as $key => $value) {
-        if ($key === 'content' || $key === 'title') {
+        if ($key === 'content') {
             $val = is_string($value) ? stripslashes(trim($value)) : '';
             $data[$key] = htmlspecialchars($val, ENT_QUOTES, 'UTF-8');
+        } elseif ($key === 'title') {
+            $val = is_string($value) ? stripslashes(trim($value)) : '';
+            $data[$key] = strip_tags(htmlspecialchars_decode($val, ENT_QUOTES));
         } else {
             $data[$key] = clean_elem_form($value);
         }

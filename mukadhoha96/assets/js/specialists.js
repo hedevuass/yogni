@@ -254,8 +254,9 @@ let Specialists = {
       }
     );
 
-    // ===== Вкладка «Заявки» =====
     const $page = $(this.selectors.pageSelector);
+
+    // ===== Вкладка «Заявки» =====
     const reqRoot = (el) => $(el).closest(".requests-section");
     Specialists.updateReqControls($(".requests-section"));
 
@@ -1483,6 +1484,657 @@ let Specialists = {
       new bootstrap.Modal(document.getElementById("invoiceModal")).show();
     });
 
+    const scheduleState = {
+      copiedLessons: [],
+      loadedDays: new Set(),
+      weekdaysShort: ["Вс", "Пн", "Вт", "Ср", "Чт", "Пт", "Сб"],
+      monthsRu: [
+        "Январь",
+        "Февраль",
+        "Март",
+        "Апрель",
+        "Май",
+        "Июнь",
+        "Июль",
+        "Август",
+        "Сентябрь",
+        "Октябрь",
+        "Ноябрь",
+        "Декабрь",
+      ],
+    };
+
+    function parseScheduleDate(ymd) {
+      const parts = String(ymd || "")
+        .split("-")
+        .map(Number);
+      if (parts.length === 3 && parts[0] && parts[1] && parts[2]) {
+        return new Date(parts[0], parts[1] - 1, parts[2], 12);
+      }
+      const now = new Date();
+      return new Date(now.getFullYear(), now.getMonth(), now.getDate(), 12);
+    }
+
+    function formatScheduleDate(dateObj) {
+      const y = dateObj.getFullYear();
+      const m = String(dateObj.getMonth() + 1).padStart(2, "0");
+      const d = String(dateObj.getDate()).padStart(2, "0");
+      return `${y}-${m}-${d}`;
+    }
+
+    function addScheduleDays(ymd, delta) {
+      const d = parseScheduleDate(ymd);
+      d.setDate(d.getDate() + Number(delta || 0));
+      return formatScheduleDate(d);
+    }
+
+    function mondayOfSchedule(ymd) {
+      const d = parseScheduleDate(ymd);
+      const diff = (d.getDay() + 6) % 7;
+      d.setDate(d.getDate() - diff);
+      return formatScheduleDate(d);
+    }
+
+    function formatDayTitleRu(ymd) {
+      const d = parseScheduleDate(ymd);
+      const wd = scheduleState.weekdaysShort[d.getDay()];
+      const dd = String(d.getDate()).padStart(2, "0");
+      const mm = String(d.getMonth() + 1).padStart(2, "0");
+      const yyyy = d.getFullYear();
+      return `${wd}, ${dd}.${mm}.${yyyy}`;
+    }
+
+    function formatMonthRangeRu(startYmd, count) {
+      const { monthsRu } = scheduleState;
+      const a = parseScheduleDate(startYmd);
+      const b = parseScheduleDate(
+        addScheduleDays(startYmd, Math.max(1, count) - 1)
+      );
+
+      if (
+        a.getFullYear() === b.getFullYear() &&
+        a.getMonth() === b.getMonth()
+      ) {
+        return `${monthsRu[a.getMonth()]} ${a.getFullYear()}`;
+      }
+      if (a.getFullYear() === b.getFullYear()) {
+        return `${monthsRu[a.getMonth()]} – ${
+          monthsRu[b.getMonth()]
+        } ${a.getFullYear()}`;
+      }
+      return `${monthsRu[a.getMonth()]} ${a.getFullYear()} – ${
+        monthsRu[b.getMonth()]
+      } ${b.getFullYear()}`;
+    }
+
+    function syncLessonRowVisual($row) {
+      const $statusSelect = $row.find('select[name="status"]');
+      const status = String($statusSelect.val() || "");
+      const isMutedStatus = status === "closed" || status === "done";
+      const isOpenStatus = status === "open";
+      const $content = $row.children(".flex-grow-1");
+
+      $row.toggleClass("bg-light", isMutedStatus);
+      $content.toggleClass("opacity-75", isMutedStatus);
+      $content
+        .find("select, input:not([type='checkbox'])")
+        .toggleClass("bg-light text-muted", isMutedStatus);
+
+      $statusSelect
+        .toggleClass("text-success fw-semibold", isOpenStatus)
+        .toggleClass("text-muted", isMutedStatus);
+
+      const directionVal = String(
+        $row.find('select[name="direction"]').val() || ""
+      );
+      const $customWrap = $row.find(".schedule-custom-title-wrap");
+      $customWrap.toggleClass("d-none", directionVal !== "custom");
+      if (directionVal !== "custom") {
+        $customWrap.find('input[name="custom_title"]').val("");
+      }
+    }
+
+    function syncToggleAllLink($section) {
+      const $activeDay = $section.find(".schedule-day-content:not([hidden])");
+      const $extras = $activeDay.find(".schedule-lesson-extra");
+      const $toggleAll = $section.find(".schedule-toggle-all");
+
+      if (!$extras.length) {
+        $toggleAll.text("(развернуть все)");
+        return;
+      }
+
+      const hasClosedExtra = $extras.filter(".d-none").length > 0;
+      $toggleAll.text(hasClosedExtra ? "(развернуть все)" : "(свернуть все)");
+    }
+
+    function updateScheduleActionButtons($section) {
+      const $activeDay = $section.find(".schedule-day-content:not([hidden])");
+      const checkedCount = $activeDay.find(
+        ".schedule-lesson-check:checked"
+      ).length;
+      const hasCopied = scheduleState.copiedLessons.length > 0;
+
+      $section.find(".schedule-copy").prop("disabled", checkedCount === 0);
+      $section.find(".schedule-delete").prop("disabled", checkedCount === 0);
+      $section.find(".schedule-paste").prop("disabled", !hasCopied);
+    }
+
+    function sortDayLessonsByTime($dayContainer) {
+      const $rows = $dayContainer.children(".schedule-lesson-row").get();
+      if ($rows.length < 2) return;
+
+      $rows.sort(function (a, b) {
+        const timeA = String($(a).find('select[name="time"]').val() || "99:99");
+        const timeB = String($(b).find('select[name="time"]').val() || "99:99");
+        if (timeA === timeB) {
+          return (
+            Number($(a).attr("data-lesson-id") || 0) -
+            Number($(b).attr("data-lesson-id") || 0)
+          );
+        }
+        return timeA.localeCompare(timeB);
+      });
+
+      $rows.forEach(function (row) {
+        $dayContainer.append(row);
+      });
+    }
+
+    function extractLessonData($row) {
+      return {
+        id: Number($row.attr("data-lesson-id") || 0),
+        status: String($row.find('select[name="status"]').val() || ""),
+        time: String($row.find('select[name="time"]').val() || ""),
+        duration: String($row.find('select[name="duration"]').val() || ""),
+        direction: String($row.find('select[name="direction"]').val() || ""),
+        custom_title: String(
+          $row.find('input[name="custom_title"]').val() || ""
+        ),
+        teacher: String($row.find('select[name="teacher"]').val() || ""),
+        hall: String($row.find('select[name="hall"]').val() || ""),
+        level: String($row.find('select[name="level"]').val() || ""),
+        expanded: !$row.find(".schedule-lesson-extra").hasClass("d-none"),
+      };
+    }
+
+    function buildLessonRowFromData($section, data) {
+      let $templateRow = $section.find(".schedule-lesson-row").first();
+    
+      if (!$templateRow.length) {
+        const tpl = document.getElementById("schedule-admin-row-tpl");
+        if (tpl && tpl.content && tpl.content.firstElementChild) {
+          $templateRow = $(tpl.content.firstElementChild);
+        }
+      }
+    
+      if (!$templateRow.length) return $();
+    
+      const $row = $templateRow.clone(false);
+      $row.attr("data-lesson-id", Number(data.id || 0));
+      $row
+        .find(".schedule-lesson-check")
+        .prop("checked", false)
+        .val(Number(data.id || 0));
+    
+      $row.find('select[name="status"]').val(String(data.status || ""));
+      $row.find('select[name="time"]').val(String(data.time || ""));
+      $row.find('select[name="duration"]').val(String(data.duration || ""));
+      $row.find('select[name="direction"]').val(String(data.direction || ""));
+      $row.find('input[name="custom_title"]').val(String(data.custom_title || ""));
+      $row.find('select[name="teacher"]').val(String(data.teacher ?? ""));
+      $row.find('select[name="hall"]').val(String(data.hall ?? ""));
+      $row.find('select[name="level"]').val(String(data.level ?? ""));
+    
+      const isExpanded = Boolean(data.expanded);
+      $row.find(".schedule-lesson-extra").toggleClass("d-none", !isExpanded);
+      $row
+        .find(".schedule-toggle-item")
+        .text(isExpanded ? "Свернуть" : "Развернуть");
+    
+      syncLessonRowVisual($row);
+      return $row;
+    }
+    
+    function fetchScheduleDaysIfNeeded($section, startDate, daysCount) {
+      const specialistId = Number($section.attr("data-specialist-id") || 0);
+      let hasMissing = false;
+    
+      for (let i = 0; i < daysCount; i++) {
+        const ymd = addScheduleDays(startDate, i);
+        if (!scheduleState.loadedDays.has(ymd)) {
+          hasMissing = true;
+          break;
+        }
+      }
+    
+      if (!hasMissing) return Promise.resolve();
+    
+      const query = new URLSearchParams({
+        start: startDate,
+        days: String(daysCount),
+        format: "json",
+      });
+      if (specialistId > 0) {
+        query.set("specialist_id", String(specialistId));
+      }
+    
+      return fetch(`/actions/cabinet/schedule_get.php?${query.toString()}`, {
+        method: "GET",
+        credentials: "same-origin",
+      })
+        .then((res) => {
+          if (!res.ok) throw new Error(`HTTP ${res.status}`);
+          return res.json();
+        })
+        .then((res) => {
+          if (!res || !res.success || !res.days) {
+            console.warn("schedule_get.php вернул пустой или ошибочный ответ:", res);
+            return;
+          }
+    
+          Object.keys(res.days).forEach((ymd) => {
+            scheduleState.loadedDays.add(ymd);
+            if ($section.find(`.schedule-day-content[data-date="${ymd}"]`).length) {
+              return;
+            }
+    
+            const $day = ensureDayContainer($section, ymd);
+            const lessons = Array.isArray(res.days[ymd]) ? res.days[ymd] : [];
+    
+            lessons.forEach((item) => {
+              const $row = buildLessonRowFromData($section, item);
+              if ($row.length) $day.append($row);
+            });
+            sortDayLessonsByTime($day);
+            syncEmptyDayState($day);
+          });
+        })
+        .catch((err) => {
+          console.error("Ошибка загрузки расписания:", err);
+        });
+    }
+
+    function ensureDayContainer($section, ymd) {
+      let $day = $section.find(`.schedule-day-content[data-date="${ymd}"]`);
+      if (!$day.length) {
+        $day = $(
+          `<div class="schedule-day-content" data-date="${ymd}" hidden></div>`
+        );
+        $section.find("#schedule-lessons-list").append($day);
+      }
+      return $day;
+    }
+
+    function syncEmptyDayState($day) {
+      const hasRows = $day.children(".schedule-lesson-row").length > 0;
+      const $empty = $day.children(".schedule-empty");
+
+      if (hasRows) {
+        $empty.remove();
+      } else if (!$empty.length) {
+        $day.append(
+          '<div class="text-muted py-4 schedule-empty">Расписание на день не заполнено.</div>'
+        );
+      }
+    }
+
+    function renderScheduleStrip($section) {
+      const $week = $section.find(".schedule-week");
+      if (!$week.length) return;
+
+      const today = String($week.attr("data-today") || "");
+      const start = String($week.attr("data-start") || "");
+      const selected = String($week.attr("data-selected") || today);
+      const daysCount = Number($week.attr("data-days") || 9);
+
+      let html = "";
+      for (let i = 0; i < daysCount; i++) {
+        const ymd = addScheduleDays(start, i);
+        const d = parseScheduleDate(ymd);
+        const wd = scheduleState.weekdaysShort[d.getDay()];
+
+        let cls = "schedule-day";
+        if (ymd < today) cls += " schedule-day--past";
+        else if (ymd === today) cls += " schedule-day--today";
+        else cls += " schedule-day--future";
+        if (ymd === selected) cls += " schedule-day--selected";
+
+        html += `
+          <button type="button" class="${cls}" data-date="${ymd}">
+            <span class="schedule-day__name">${wd}</span>
+            <span class="schedule-day__num">${d.getDate()}</span>
+          </button>`;
+      }
+
+      $section.find(".schedule-week__days").html(html);
+      $section
+        .find("#schedule-month-title")
+        .text(formatMonthRangeRu(start, daysCount));
+    }
+
+    function selectScheduleDay($section, ymd) {
+      const $week = $section.find(".schedule-week");
+      if (!$week.length || !ymd) return;
+
+      $week.attr("data-selected", ymd);
+      $section
+        .find("#schedule-selected-date-title")
+        .text(formatDayTitleRu(ymd));
+      renderScheduleStrip($section);
+
+      const switchToDay = function () {
+        $section.find(".schedule-day-content").attr("hidden", true);
+        const $target = ensureDayContainer($section, ymd);
+        $target.removeAttr("hidden");
+        sortDayLessonsByTime($target);
+        syncEmptyDayState($target);
+        syncToggleAllLink($section);
+        updateScheduleActionButtons($section);
+      };
+
+      if (!scheduleState.loadedDays.has(ymd)) {
+        fetchScheduleDaysIfNeeded($section, mondayOfSchedule(ymd), 7).then(
+          switchToDay
+        );
+      } else {
+        switchToDay();
+      }
+
+      const pickerEl = $section.find("#schedule-calendar-input")[0];
+      if (pickerEl && pickerEl._flatpickr) {
+        pickerEl._flatpickr.setDate(ymd, false);
+      }
+    }
+
+    function ensureSchedulePicker($section) {
+      const $calBtn = $section.find("#schedule-calendar-btn");
+      if (!$calBtn.length || typeof flatpickr === "undefined") return null;
+
+      let pickerInput = $section.find("#schedule-calendar-input")[0];
+      if (!pickerInput) {
+        pickerInput = document.createElement("input");
+        pickerInput.type = "text";
+        pickerInput.id = "schedule-calendar-input";
+        pickerInput.readOnly = true;
+        pickerInput.style.position = "absolute";
+        pickerInput.style.opacity = "0";
+        pickerInput.style.pointerEvents = "none";
+        pickerInput.style.width = "1px";
+        pickerInput.style.height = "1px";
+        $calBtn.after(pickerInput);
+      }
+
+      if (pickerInput._flatpickr) return pickerInput._flatpickr;
+
+      const $week = $section.find(".schedule-week");
+      const initialSelected = String(
+        $week.attr("data-selected") || $week.attr("data-today") || ""
+      );
+      const hasRu = flatpickr.l10ns && flatpickr.l10ns.ru;
+
+      return flatpickr(pickerInput, {
+        dateFormat: "Y-m-d",
+        defaultDate: initialSelected || undefined,
+        locale: hasRu ? "ru" : { firstDayOfWeek: 1 },
+        positionElement: $calBtn[0],
+        position: "below end",
+        disableMobile: true,
+        onChange: function (selectedDates, dateStr) {
+          if (!dateStr) return;
+          const monday = mondayOfSchedule(dateStr);
+          const daysCount = Number($week.attr("data-days") || 9);
+          const start = String($week.attr("data-start") || "");
+          const end = addScheduleDays(start, daysCount - 1);
+
+          if (dateStr < start || dateStr > end) {
+            $week.attr("data-start", monday);
+          }
+          selectScheduleDay($section, dateStr);
+        },
+      });
+    }
+
+    function initScheduleBlock($section) {
+      if (!$section || !$section.length) return;
+
+      const $week = $section.find(".schedule-week");
+      const initialSelected = String(
+        $week.attr("data-selected") || $week.attr("data-today") || ""
+      );
+
+      $section.find(".schedule-day-content").each(function () {
+        const ymd = String($(this).attr("data-date") || "");
+        if (ymd) scheduleState.loadedDays.add(ymd);
+        sortDayLessonsByTime($(this));
+        syncEmptyDayState($(this));
+        $(this)
+          .find(".schedule-lesson-row")
+          .each(function () {
+            const $row = $(this);
+            $row.find(".schedule-lesson-extra").addClass("d-none");
+            $row.find(".schedule-toggle-item").text("Развернуть");
+            syncLessonRowVisual($row);
+          });
+      });
+
+      selectScheduleDay($section, initialSelected);
+      ensureSchedulePicker($section);
+    }
+
+    $(function () {
+      $(".schedule-section").each(function () {
+        initScheduleBlock($(this));
+      });
+    });
+
+    $(document).on(
+      "shown.bs.tab",
+      'button[data-bs-target="#content-schedule"]',
+      function () {
+        initScheduleBlock($("#content-schedule .schedule-section"));
+      }
+    );
+
+    $(document).on("click", ".schedule-section .schedule-day", function (e) {
+      e.preventDefault();
+      const $section = $(this).closest(".schedule-section");
+      const ymd = String($(this).attr("data-date") || "");
+      if (ymd) selectScheduleDay($section, ymd);
+    });
+
+    $(document).on(
+      "click",
+      ".schedule-section .schedule-week__arrow",
+      function (e) {
+        e.preventDefault();
+        const $section = $(this).closest(".schedule-section");
+        const $week = $section.find(".schedule-week");
+        const dir = Number($(this).attr("data-dir") || 0);
+        if (!dir || !$week.length) return;
+    
+        const currentStart = String($week.attr("data-start") || "");
+        const daysCount = Number($week.attr("data-days") || 9);
+        const nextStart = addScheduleDays(currentStart, dir);
+    
+        $week.attr("data-start", nextStart);
+        renderScheduleStrip($section);
+    
+        const fetchStart = dir < 0 ? mondayOfSchedule(nextStart) : nextStart;
+        fetchScheduleDaysIfNeeded($section, fetchStart, daysCount);
+      }
+    );
+
+    $(document).on(
+      "click",
+      ".schedule-section #schedule-calendar-btn",
+      function (e) {
+        e.preventDefault();
+        const $section = $(this).closest(".schedule-section");
+        const fp = ensureSchedulePicker($section);
+        if (fp) fp.toggle();
+      }
+    );
+
+    $(document).on(
+      "click",
+      ".schedule-section .schedule-toggle-item",
+      function (e) {
+        e.preventDefault();
+        const $section = $(this).closest(".schedule-section");
+        const $extra = $(this)
+          .closest(".flex-grow-1")
+          .find(".schedule-lesson-extra");
+        const willOpen = $extra.hasClass("d-none");
+
+        $extra.toggleClass("d-none", !willOpen);
+        $(this).text(willOpen ? "Свернуть" : "Развернуть");
+        syncToggleAllLink($section);
+      }
+    );
+
+    $(document).on(
+      "click",
+      ".schedule-section .schedule-toggle-all",
+      function (e) {
+        e.preventDefault();
+        const $section = $(this).closest(".schedule-section");
+        const $activeDay = $section.find(".schedule-day-content:not([hidden])");
+        const $extras = $activeDay.find(".schedule-lesson-extra");
+        if (!$extras.length) return;
+
+        const willOpen = $extras.filter(".d-none").length > 0;
+        $extras.toggleClass("d-none", !willOpen);
+        $activeDay
+          .find(".schedule-toggle-item")
+          .text(willOpen ? "Свернуть" : "Развернуть");
+        syncToggleAllLink($section);
+      }
+    );
+
+    $(document).on(
+      "click",
+      ".schedule-section .schedule-select-all, .schedule-section .schedule-reset-selection",
+      function (e) {
+        e.preventDefault();
+        const $section = $(this).closest(".schedule-section");
+        const shouldCheck = $(this).hasClass("schedule-select-all");
+        const $activeDay = $section.find(".schedule-day-content:not([hidden])");
+        $activeDay.find(".schedule-lesson-check").prop("checked", shouldCheck);
+        updateScheduleActionButtons($section);
+      }
+    );
+
+    $(document).on(
+      "change",
+      ".schedule-section .schedule-lesson-check",
+      function () {
+        updateScheduleActionButtons($(this).closest(".schedule-section"));
+      }
+    );
+
+    $(document).on(
+      "change",
+      '.schedule-section select[name="status"], .schedule-section select[name="direction"]',
+      function () {
+        syncLessonRowVisual($(this).closest(".schedule-lesson-row"));
+      }
+    );
+
+    $(document).on(
+      "change",
+      '.schedule-section select[name="time"]',
+      function () {
+        sortDayLessonsByTime($(this).closest(".schedule-day-content"));
+      }
+    );
+
+    $(document).on("click", ".schedule-section .schedule-copy", function (e) {
+      e.preventDefault();
+      const $section = $(this).closest(".schedule-section");
+      const $activeDay = $section.find(".schedule-day-content:not([hidden])");
+      const selectedItems = [];
+
+      $activeDay.find(".schedule-lesson-check:checked").each(function () {
+        selectedItems.push(
+          extractLessonData($(this).closest(".schedule-lesson-row"))
+        );
+      });
+
+      if (!selectedItems.length) return;
+      scheduleState.copiedLessons = selectedItems.map((item) => ({
+        ...item,
+        id: 0,
+      }));
+      updateScheduleActionButtons($section);
+    });
+
+    $(document).on("click", ".schedule-section .schedule-paste", function (e) {
+      e.preventDefault();
+      const copied = scheduleState.copiedLessons;
+      if (!copied.length) return;
+
+      const $section = $(this).closest(".schedule-section");
+      const $activeDay = $section.find(".schedule-day-content:not([hidden])");
+      if (!$activeDay.length) return;
+
+      copied.forEach((item) => {
+        const $row = buildLessonRowFromData($section, { ...item, id: 0 });
+        if ($row.length) $activeDay.append($row);
+      });
+
+      sortDayLessonsByTime($activeDay);
+      syncEmptyDayState($activeDay);
+      syncToggleAllLink($section);
+      updateScheduleActionButtons($section);
+    });
+
+    $(document).on("click", ".schedule-section .schedule-delete", function (e) {
+      e.preventDefault();
+      const $section = $(this).closest(".schedule-section");
+      const $activeDay = $section.find(".schedule-day-content:not([hidden])");
+      const $checkedRows = $activeDay
+        .find(".schedule-lesson-check:checked")
+        .closest(".schedule-lesson-row");
+      if (!$checkedRows.length) return;
+
+      $checkedRows.remove();
+      syncEmptyDayState($activeDay);
+      syncToggleAllLink($section);
+      updateScheduleActionButtons($section);
+    });
+
+    $(document).on(
+      "click",
+      ".schedule-section #schedule-add-lesson",
+      function (e) {
+        e.preventDefault();
+        const $section = $(this).closest(".schedule-section");
+        const $activeDay = $section.find(".schedule-day-content:not([hidden])");
+        if (!$activeDay.length) return;
+
+        const $row = buildLessonRowFromData($section, {
+          id: 0,
+          status: "",
+          time: "",
+          duration: "",
+          direction: "",
+          custom_title: "",
+          teacher: "",
+          hall: "",
+          level: "",
+          expanded: true,
+        });
+
+        if ($row.length) {
+          $activeDay.append($row);
+          syncEmptyDayState($activeDay);
+          syncToggleAllLink($section);
+          updateScheduleActionButtons($section);
+        }
+      }
+    );
+
     // === Обработка отправки формы ===
     $(document).on("submit", "#invoice-form", function (e) {
       e.preventDefault();
@@ -2023,28 +2675,36 @@ let Specialists = {
 
     $("#employees-container .employee-wrapper").each(function (index) {
       let employeeBlock = $(this);
-      let employeeId =
-        employeeBlock.find(`input[name$="[id]"]`).val() || `new_${index}`;
+
+      // Читаем реальный ID из скрытого инпута, либо формируем временный ключ для нового
+      let employeeId = employeeBlock.find(`input[name$="[id]"]`).val();
+      let key = employeeId && employeeId > 0 ? employeeId : `new_${index}`;
+
       let employeeName = employeeBlock.find(`input[name$="[name]"]`).val();
       let employeeLastname = employeeBlock
         .find(`input[name$="[lastname]"]`)
         .val();
       let employeePost = employeeBlock.find(`input[name$="[post]"]`).val();
+
       let employeeFileInput = employeeBlock.find(`input[type="file"]`)[0];
       let employeePhotoFile = employeeFileInput?.files[0];
+
       let employeePhotoHidden = employeeBlock
-        .find(`input[type="hidden"]`)
+        .find(`input[name$="[photo_existing]"]`)
         .val();
 
       if (employeeName && employeePost) {
-        formData.append(`employees[${employeeId}][name]`, employeeName);
-        formData.append(`employees[${employeeId}][lastname]`, employeeLastname);
-        formData.append(`employees[${employeeId}][post]`, employeePost);
+        // Если это существующий сотрудник, передаем его реальный ID в ключе, чтобы бэкенд сделал UPDATE
+        formData.append(`employees[${key}][id]`, employeeId || 0);
+        formData.append(`employees[${key}][name]`, employeeName);
+        formData.append(`employees[${key}][lastname]`, employeeLastname);
+        formData.append(`employees[${key}][post]`, employeePost);
+
         if (employeePhotoFile) {
-          formData.append(`employees[${employeeId}][photo]`, employeePhotoFile);
+          formData.append(`employees[${key}][photo]`, employeePhotoFile);
         } else if (employeePhotoHidden) {
           formData.append(
-            `employees[${employeeId}][photo_existing]`,
+            `employees[${key}][photo_existing]`,
             employeePhotoHidden
           );
         }
@@ -2213,6 +2873,44 @@ let Specialists = {
     });
     if (Object.keys(requestChanges).length) {
       formData.append("request_statuses", JSON.stringify(requestChanges));
+    }
+
+    const $scheduleSection = $(".schedule-section");
+    if ($scheduleSection.length) {
+      const schedulePayload = {};
+    
+      $scheduleSection.find(".schedule-day-content").each(function () {
+        const $day = $(this);
+        const ymd = String($day.attr("data-date") || "");
+        if (!ymd) return;
+    
+        const items = [];
+        $day.children(".schedule-lesson-row").each(function () {
+          const $row = $(this);
+          const time = String($row.find('select[name="time"]').val() || "");
+          const duration = String($row.find('select[name="duration"]').val() || "");
+          const direction = String($row.find('select[name="direction"]').val() || "");
+          const customTitle = String($row.find('input[name="custom_title"]').val() || "");
+    
+          if (!time && !duration && !direction && !customTitle) return;
+    
+          items.push({
+            id: Number($row.attr("data-lesson-id") || 0),
+            status: String($row.find('select[name="status"]').val() || "open"),
+            time,
+            duration,
+            direction,
+            custom_title: customTitle,
+            teacher: String($row.find('select[name="teacher"]').val() || ""),
+            hall: String($row.find('select[name="hall"]').val() || ""),
+            level: String($row.find('select[name="level"]').val() || ""),
+          });
+        });
+    
+        schedulePayload[ymd] = items;
+      });
+    
+      formData.append("schedule_data", JSON.stringify(schedulePayload));
     }
 
     $.ajax({

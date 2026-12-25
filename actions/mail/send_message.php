@@ -124,18 +124,18 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     } */
 
     // Проверка остальных полей
-    $email       = filter_var($_POST['email'] ?? '', FILTER_SANITIZE_EMAIL);
-    $name        = htmlspecialchars($_POST['name'] ?? '');
-    $contactInfo = htmlspecialchars($_POST['contactInfo'] ?? '');
-    $message     = htmlspecialchars($_POST['message'] ?? '');
-    $specialist_name = htmlspecialchars($_POST['specialist_name'] ?? '');
+    $email             = filter_var($_POST['email'] ?? '', FILTER_SANITIZE_EMAIL);
+    $name              = htmlspecialchars($_POST['name'] ?? '');
+    $contactInfo       = htmlspecialchars($_POST['contactInfo'] ?? '');
+    $rawMessage        = (string)($_POST['message'] ?? '');
+    $normalizedMessage = preg_replace("/\r\n?|\r/u", "\n", trim($rawMessage));
+    $specialist_name   = htmlspecialchars($_POST['specialist_name'] ?? '');
 
-    $message = trim($message ?? '');
+    $message = $normalizedMessage;
 
-    $messageHtml = '';
-    if ($message !== '') {
-        $messageHtml = '<br>Сообщение: ' . htmlspecialchars($message, ENT_QUOTES);
-    }
+    $messageHtml = $normalizedMessage !== ''
+        ? '<br><br>' . nl2br(htmlspecialchars($normalizedMessage, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8'), false)
+        : '';
 
     if (empty($name)) {
         $errors['name'] = 'Укажите ваше имя';

@@ -3,13 +3,11 @@
 session_cache_limiter('');
 session_start();
 
-// Если сессия пустая но есть кука с ID избранных — восстанавливаем сессию
+// Если сессия пустая, но есть кука с ID избранных — восстанавливаем сессию
 if (empty($_SESSION['favorite']['all']) && !empty($_COOKIE['fav_ids'])) {
     $raw = $_COOKIE['fav_ids'];
     $ids = array_values(array_unique(array_filter(array_map('intval', explode(',', $raw)))));
     if (!empty($ids)) {
-        // Определяем категории через БД не нужно — просто кладём в all,
-        // функции block_catalog читают только all для fav_class
         $_SESSION['favorite'] = [
             'lawyers'  => [],
             'experts'  => [],
@@ -20,8 +18,16 @@ if (empty($_SESSION['favorite']['all']) && !empty($_COOKIE['fav_ids'])) {
 }
 
 $requestUri = parse_url($_SERVER['REQUEST_URI'], PHP_URL_PATH);
+
+// Переводим время из Europe/Moscow в корректный Unix timestamp (UTC)
+$tz = new DateTimeZone('Europe/Moscow');
 $lastModifiedRow = get_last_modified();
-$lastModified = $lastModifiedRow ? strtotime($lastModifiedRow['last_modified']) : time();
+if ($lastModifiedRow && !empty($lastModifiedRow['last_modified'])) {
+    $dt = new DateTimeImmutable($lastModifiedRow['last_modified'], $tz);
+    $lastModified = $dt->getTimestamp();
+} else {
+    $lastModified = time();
+}
 
 $isUser = isset($_SESSION['user']) ? 'user' : 'guest';
 
@@ -30,19 +36,18 @@ if (!is_array($metroData)) {
     $metroData = explode(',', (string)$metroData);
 }
 
-// Формируем ETag с учетом статуса пользователя и состояния избранного
-$favHash = md5(json_encode($_SESSION['favorite'] ?? []));
-$etag = md5($lastModified . implode(',', $metroData) . $isUser . $favHash);
+// Формируем ETag с учётом статуса пользователя и состояния избранного
+$favHash   = md5(json_encode($_SESSION['favorite'] ?? []));
+$promoSlot = (int) floor(time() / 600);
+$etag      = md5($lastModified . '|' . $promoSlot . '|' . implode(',', $metroData) . '|' . $isUser . '|' . $favHash);
 
 // --- 0а. Сброс кэша после обновления избранного ---
-if (!empty($_COOKIE['fav_updated'])) {
+$favUpdated = !empty($_COOKIE['fav_updated']);
+if ($favUpdated) {
     setcookie('fav_updated', '', time() - 1, '/');
-    header("Cache-Control: no-store, no-cache, must-revalidate");
-    header("Pragma: no-cache");
-    header("Expires: 0");
 }
 
-// --- 0. URL, для которых кэш всегда запрещён ---
+// --- 0. URL, для которых кэш запрещён ---
 $noCacheUris = [
     '/izbrannoe',
     '/search',
@@ -51,63 +56,42 @@ $noCacheUris = [
     '/action',
 ];
 
-if (in_array($requestUri, $noCacheUris, true)) {
-    header("Cache-Control: no-store, no-cache, must-revalidate");
-    header("Pragma: no-cache");
-    header("Expires: 0");
-}
+if ($favUpdated || $isUser === 'user' || in_array($requestUri, $noCacheUris, true)) {
+    header('Cache-Control: private, no-store, no-cache, must-revalidate, max-age=0');
+    header('Pragma: no-cache');
+    header('Expires: 0');
+    header('Vary: Cookie, Accept-Encoding');
+} else {
+    // Убираем конфликтующие legacy-заголовки сессии
+    header_remove('Pragma');
+    header_remove('Expires');
 
-// --- 1. Специальная логика для /notariusy ---
-if ($requestUri === '/notariusy') {
-    if ($isUser === 'user') {
-        header("Cache-Control: no-store, no-cache, must-revalidate");
-        header("Pragma: no-cache");
-        header("Expires: 0");
-    } else {
-        header("ETag: \"$etag\"");
-        header('Last-Modified: ' . gmdate('D, d M Y H:i:s', $lastModified) . ' GMT');
-        header("Vary: Cookie, Accept-Encoding");
-        header("Cache-Control: private, max-age=300, must-revalidate, no-cache");
+    header("ETag: \"$etag\"");
+    header('Last-Modified: ' . gmdate('D, d M Y H:i:s', $lastModified) . ' GMT');
+    header('Cache-Control: private, no-cache, must-revalidate, max-age=0');
+    header('Vary: Cookie, Accept-Encoding');
 
-        if (!empty($_SERVER['HTTP_IF_NONE_MATCH'])) {
-            $clientEtags = explode(',', $_SERVER['HTTP_IF_NONE_MATCH']);
-            foreach ($clientEtags as $cEtag) {
-                $cEtag = trim($cEtag, " \"");
-                $cEtag = preg_replace('/-gzip$/', '', $cEtag);
-                if ($cEtag === $etag) {
-                    header('HTTP/1.1 304 Not Modified');
-                    exit; // только здесь блокируем вывод, если ETag совпал
-                }
+    // 1. Проверка по ETag (имеет приоритет, если присланы оба заголовка)
+    if (!empty($_SERVER['HTTP_IF_NONE_MATCH'])) {
+        $clientEtags = explode(',', $_SERVER['HTTP_IF_NONE_MATCH']);
+        foreach ($clientEtags as $cEtag) {
+            $cEtag = trim($cEtag, " \"");
+            $cEtag = preg_replace('/-gzip$/', '', $cEtag);
+            if ($cEtag === $etag) {
+                http_response_code(304);
+                exit;
             }
+        }
+    } elseif (!empty($_SERVER['HTTP_IF_MODIFIED_SINCE'])) {
+        // 2. Проверка по Last-Modified (для ботов и сервисов проверки даты)
+        $ifModifiedRaw   = preg_replace('/;.*$/', '', $_SERVER['HTTP_IF_MODIFIED_SINCE']);
+        $ifModifiedSince = strtotime($ifModifiedRaw);
+        if ($ifModifiedSince !== false && $ifModifiedSince >= $lastModified) {
+            http_response_code(304);
+            exit;
         }
     }
 }
-
-// --- 2. Общая логика для всех остальных страниц ---
-if (!in_array($requestUri, $noCacheUris, true) && $requestUri !== '/notariusy') {
-    if ($isUser === 'user') {
-        header("Cache-Control: no-store, no-cache, must-revalidate");
-        header("Pragma: no-cache");
-        header("Expires: 0");
-    } else {
-        header("ETag: \"$etag\"");
-        header('Last-Modified: ' . gmdate('D, d M Y H:i:s', $lastModified) . ' GMT');
-        header("Cache-Control: private, max-age=300, must-revalidate, no-cache");
-
-        if (!empty($_SERVER['HTTP_IF_NONE_MATCH'])) {
-            $clientEtags = explode(',', $_SERVER['HTTP_IF_NONE_MATCH']);
-            foreach ($clientEtags as $cEtag) {
-                $cEtag = trim($cEtag, " \"");
-                $cEtag = preg_replace('/-gzip$/', '', $cEtag);
-                if ($cEtag === $etag) {
-                    header('HTTP/1.1 304 Not Modified');
-                    exit;
-                }
-            }
-        }
-    }
-}
-
 
 // Синхронизируем сессию в localStorage и куку fav_ids (без reload)
 $favInline = json_encode($_SESSION['favorite'] ?? ['lawyers'=>[],'experts'=>[],'notaries'=>[],'all'=>[]], JSON_UNESCAPED_UNICODE | JSON_HEX_TAG);

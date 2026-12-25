@@ -74,27 +74,39 @@ $support_link = $support_site_url . '/o-proekte';
 if (isset($_POST['email']) && isset($_POST['user_id'])) {
     $email = clean_elem_form($_POST['email']);
     $id = intval(clean_elem_form($_POST['user_id']));
+    $is_resend = !empty($_POST['resend']);
 
     $captchaCode = $_POST['captcha_code'] ?? '';
     $captchaId = $_POST['captcha_id'] ?? null;
+    $email_check = false;
 
     // Проверка email
-    if (!$email) $json['error']['email'] = 'Укажите email';
-    elseif (!filter_var($email, FILTER_SANITIZE_EMAIL)) $json['error']['email'] = 'Некорректный email';
-    else {
+    if (!$email) {
+        $json['error']['email'] = 'Укажите email';
+    } elseif (!filter_var($email, FILTER_VALIDATE_EMAIL)) {
+        $json['error']['email'] = 'Некорректный email';
+    } else {
         $email_check = check_email($email);
         if ($email_check !== false) {
-            if ($email_check === 2) $json['error']['email'] = 'Страница с такой почтой уже существует.';
-            elseif ($email_check === 1) $json['error']['email'] = 'На данную почту уже отправлено письмо со ссылкой для подтверждения электронного адреса. Обратитесь в поддержку, если вы не получили письмо.';
+            if ($email_check === 2) {
+                $json['error']['email'] = '
+                    <span class="basic_text">Страница с такой почтой уже существует.</span>
+                    <span class="basic_text">Для получения доступа <a href="#" class="recovery_popup_call">восстановите пароль</a>.</span>';
+            } elseif ($email_check === 1 && !$is_resend) {
+                $json['error']['email'] = '<span class="basic_text">На данную почту уже отправлено письмо со ссылкой для подтверждения электронного адреса.</span>
+                <span class="basic_text">Если письмо с инструкциями не приходило, проверьте папку со спамом или <a href="#" class="hover-resend js-resend-rights-confirmation">запросите письмо повторно</a>.</span>';
+            }
         }
     }
 
-    // Проверка капчи
-    $securimage = new Securimage();
-    if (!$captchaCode) {
-        $json['error']['captcha_error'] = 'Введите цифры с картинки';
-    } elseif (!$securimage->check($captchaCode, $captchaId)) {
-        $json['error']['captcha_error'] = 'Неправильный код каптчи. Попробуйте снова.';
+    // Проверка капчи (пропускаем только при легитимной повторной отправке)
+    if (!($is_resend && $email_check === 1)) {
+        $securimage = new Securimage();
+        if (!$captchaCode) {
+            $json['error']['captcha_error'] = 'Введите цифры с картинки';
+        } elseif (!$securimage->check($captchaCode, $captchaId)) {
+            $json['error']['captcha_error'] = 'Неправильный код каптчи. Попробуйте снова.';
+        }
     }
 
     // Если есть хоть одна ошибка, возвращаем JSON

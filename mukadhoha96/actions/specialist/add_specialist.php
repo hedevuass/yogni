@@ -625,18 +625,18 @@ if (isset($_POST['name'])) {
     }
 
     // Получаем исходный список сотрудников компании (до обновления)
-    $originalEmployees = $data_base->selectAll('SELECT id FROM dt_company_employee WHERE company_id = ?', [$company_id]);
+    $originalEmployees = $data_base->selectAll('SELECT id, photo FROM dt_company_employee WHERE company_id = ?', [$company_id]);
 
-    $hasEmployeePhotos = !empty($_FILES['employees']);
-    $hasEmployeesData = isset($data['employees']) && !empty($data['employees']);
+    $submittedEmployeesIds = [];
 
-    if (!isset($data['remove_company']) && $hasEmployeePhotos || $hasEmployeesData && !empty($hasEmployeesData)) {
-        foreach ($data['employees'] as $employeeId => $employee) {
-            if (isset($employee['name']))     $employee['name']     = clean_elem_blog_title($employee['name']);
-            if (isset($employee['lastname'])) $employee['lastname'] = clean_elem_blog_title($employee['lastname']);
-            if (isset($employee['post']))     $employee['post']     = clean_elem_blog_title($employee['post']);
+    if (isset($data['employees']) && is_array($data['employees'])) {
+        foreach ($data['employees'] as $key => $employee) {
+            $employeeId = isset($employee['id']) ? (int)$employee['id'] : 0;
+            $name       = clean_elem_blog_title($employee['name'] ?? '');
+            $lastname   = clean_elem_blog_title($employee['lastname'] ?? '');
+            $post       = clean_elem_blog_title($employee['post'] ?? '');
 
-            if (empty($employee['name']) || empty($employee['post'])) {
+            if (empty($name) && empty($post)) {
                 continue;
             }
 
@@ -645,55 +645,61 @@ if (isset($_POST['name'])) {
                 [$employeeId, $company_id]
             );
             $currentPhoto = $currentEmployee ? $currentEmployee['photo'] : null;
+            $photoName = $currentPhoto; // По умолчанию оставляем текущее фото
 
-            if (!empty($_FILES['employees']['tmp_name'][$employeeId]['photo'])) {
+            if (!empty($_FILES['employees']['tmp_name'][$key]['photo'])) {
                 $file = [
-                    'name' => $_FILES['employees']['name'][$employeeId]['photo'],
-                    'type' => $_FILES['employees']['type'][$employeeId]['photo'],
-                    'tmp_name' => $_FILES['employees']['tmp_name'][$employeeId]['photo'],
-                    'error' => $_FILES['employees']['error'][$employeeId]['photo'],
-                    'size' => $_FILES['employees']['size'][$employeeId]['photo'],
+                    'name'     => $_FILES['employees']['name'][$key]['photo'],
+                    'type'     => $_FILES['employees']['type'][$key]['photo'],
+                    'tmp_name' => $_FILES['employees']['tmp_name'][$key]['photo'],
+                    'error'    => $_FILES['employees']['error'][$key]['photo'],
+                    'size'     => $_FILES['employees']['size'][$key]['photo'],
                 ];
 
                 $image_employee = load_image_webp(
                     $file,
                     'employee',
-                    "employee_{$company_id}_{$employeeId}_" . uniqid()
+                    "employee_{$company_id}_" . ($employeeId >  0 ? $employeeId : 'new') . "_" . uniqid()
                 );
 
                 if (isset($image_employee['error'])) {
                     responseJson(['error' => $image_employee['error']]);
                 }
 
-                // Если фото изменилось — удалить старое
                 if ($currentPhoto && $image_employee['name'] !== $currentPhoto) {
                     @unlink($_SERVER['DOCUMENT_ROOT'] . '/uploads/employee/' . $currentPhoto);
                 }
 
-                $data['employees'][$employeeId]['photo'] = $image_employee['name'];
+                $photoName = $image_employee['name'];
             } elseif (!empty($employee['photo_existing'])) {
-                $data['employees'][$employeeId]['photo'] = $employee['photo_existing'];
-            } else {
-                $data['employees'][$employeeId]['photo'] = $currentPhoto;
+                $photoName = $employee['photo_existing'];
             }
-        }
 
-        if (!empty($data['employees'])) {
-            try {
-                update_employees($data['employees'], $company_id);
-            } catch (Exception $e) {
-                responseJson(['fatal' => $e->getMessage()]);
+            if ($employeeId > 0) {
+                $data_base->update(
+                    "UPDATE dt_company_employee SET name = ?, lastname = ?, post = ?, photo = ? WHERE id = ? AND company_id = ?",
+                    [$name, $lastname, $post, $photoName, $employeeId, $company_id]
+                );
+                $submittedEmployeesIds[] = $employeeId;
+            } else {
+                $newId = $data_base->add(
+                    "INSERT INTO dt_company_employee (company_id, name, lastname, post, photo) VALUES (?, ?, ?, ?, ?)",
+                    [$company_id, $name, $lastname, $post, $photoName]
+                );
+                if ($newId) {
+                    $submittedEmployeesIds[] = (int)$newId;
+                }
             }
         }
     }
 
-    // Собираем ID сотрудников из формы, которые были исходными (числовые ключи)
-    $submittedEmployeesIds = [];
-    if (isset($data['employees'])) {
-        foreach ($data['employees'] as $key => $employee) {
-            if (is_numeric($key)) {
-                $submittedEmployeesIds[] = (int) $key;
+    foreach ($originalEmployees as $emp) {
+        $empId = (int)$emp['id'];
+        if (!in_array($empId, $submittedEmployeesIds, true)) {
+            if (!empty($emp['photo'])) {
+                @unlink($_SERVER['DOCUMENT_ROOT'] . '/uploads/employee/' . $emp['photo']);
             }
+            $data_base->delete('DELETE FROM dt_company_employee WHERE id = ? AND company_id = ?', [$empId, $company_id]);
         }
     }
 
@@ -799,6 +805,206 @@ if (isset($_POST['name'])) {
 
     // Если форма пришла, но услуг нет — массив пустой, это корректно для удаления всех услуг
     $data['services'] = $services;
+
+    // --- СОХРАНЕНИЕ РАСПИСАНИЯ ИЗ АДМИНКИ ---
+    if (isset($_POST['schedule_data']) && $_POST['schedule_data'] !== '') {
+        $target_specialist_id = 0;
+        if (!empty($specialist_id)) {
+            $target_specialist_id = (int)$specialist_id;
+        } elseif (!empty($_POST['id'])) {
+            $target_specialist_id = (int)$_POST['id'];
+        } elseif (!empty($data['id'])) {
+            $target_specialist_id = (int)$data['id'];
+        }
+
+        if ($target_specialist_id > 0) {
+            $raw_schedule = is_string($_POST['schedule_data'])
+                ? $_POST['schedule_data']
+                : json_encode($_POST['schedule_data'], JSON_UNESCAPED_UNICODE);
+
+            $decoded_schedule = json_decode($raw_schedule, true);
+
+            if (!is_array($decoded_schedule)) {
+                $json['error'] = 'Некорректный формат данных расписания';
+                responseJson($json);
+                exit;
+            }
+
+            $spec_row = get_specialist($target_specialist_id);
+            $dicts = is_array($spec_row) ? get_schedule_dicts($spec_row) : ['directions' => [], 'teachers' => [], 'halls' => []];
+            $tz = new DateTimeZone('Europe/Moscow');
+            $now = new DateTimeImmutable('now', $tz);
+
+            $ops = [];
+            $active_ids_by_date = [];
+
+            foreach ($decoded_schedule as $ymd => $items) {
+                $date_str = trim((string)$ymd);
+                if (!preg_match('/^\d{4}-\d{2}-\d{2}$/', $date_str)) {
+                    continue;
+                }
+                if (!is_array($items)) {
+                    continue;
+                }
+
+                $active_ids_by_date[$date_str] = [];
+
+                foreach ($items as $idx => $item) {
+                    if (!is_array($item)) {
+                        continue;
+                    }
+
+                    $lesson_id = (int)($item['id'] ?? 0);
+                    $raw_status = trim((string)($item['status'] ?? 'open'));
+                    $status = in_array($raw_status, ['open', 'closed', 'done'], true) ? $raw_status : 'open';
+
+                    $time_raw = trim((string)($item['time'] ?? ''));
+                    if (!preg_match('/^\d{2}:\d{2}(?::\d{2})?$/', $time_raw)) {
+                        continue;
+                    }
+                    $time_hm = substr($time_raw, 0, 5);
+
+                    $duration = (int)($item['duration'] ?? 0);
+                    if ($duration < 15 || $duration > 180) {
+                        $duration = 60;
+                    }
+
+                    $direction_raw = trim((string)($item['direction'] ?? ''));
+                    $is_custom = ($direction_raw === 'custom' || $direction_raw === '');
+                    $service_id = (!$is_custom && ctype_digit($direction_raw)) ? (int)$direction_raw : null;
+
+                    // Сохраняем кавычки как есть, убирая только крайние пробелы
+                    $custom_title_raw = isset($item['custom_title']) ? trim((string)$item['custom_title']) : '';
+                    $custom_title_raw = mb_substr($custom_title_raw, 0, 120);
+
+                    if ($is_custom && $custom_title_raw === '' && $service_id === null) {
+                        $custom_title_raw = 'Занятие';
+                    }
+
+                    $custom_title = $is_custom ? $custom_title_raw : '';
+
+                    $employee_raw = trim((string)($item['teacher'] ?? ''));
+                    $employee_id = ($employee_raw !== '' && ctype_digit($employee_raw)) ? (int)$employee_raw : null;
+
+                    $hall_raw = trim((string)($item['hall'] ?? ''));
+                    $room_idx = ($hall_raw !== '' && ctype_digit($hall_raw)) ? (int)$hall_raw : null;
+                    $room_name = '';
+                    if ($room_idx !== null && isset($dicts['halls'][$room_idx])) {
+                        $room_name = (string)$dicts['halls'][$room_idx];
+                    }
+
+                    $level = (int)($item['level'] ?? 0);
+                    if ($level < 0 || $level > 4) {
+                        $level = 0;
+                    }
+
+                    $normalized = [
+                        'date'         => $date_str,
+                        'time'         => $time_hm,
+                        'duration'     => $duration,
+                        'status'       => $status,
+                        'service_id'   => $service_id,
+                        'custom_title' => $custom_title,
+                        'employee_id'  => $employee_id,
+                        'room_idx'     => $room_idx,
+                        'room_name'    => $room_name,
+                        'level'        => $level,
+                    ];
+
+                    if ($lesson_id > 0) {
+                        $existing = get_schedule_lesson($lesson_id, $target_specialist_id);
+                        if ($existing) {
+                            $active_ids_by_date[$date_str][] = $lesson_id;
+                            $ops[] = [
+                                'op'   => 'update',
+                                'key'  => $date_str . '_' . $idx,
+                                'id'   => $lesson_id,
+                                'data' => $normalized,
+                            ];
+                            continue;
+                        }
+                    }
+
+                    $ops[] = [
+                        'op'   => 'add',
+                        'key'  => $date_str . '_' . $idx,
+                        'id'   => 0,
+                        'data' => $normalized,
+                    ];
+                }
+
+                // Удаляем занятия за этот день, которые были удалены в интерфейсе
+                $existing_day_lessons = get_schedule_lessons_by_date($target_specialist_id, $date_str);
+                foreach ($existing_day_lessons as $ex_lesson) {
+                    $ex_id = (int)($ex_lesson['id'] ?? 0);
+                    if ($ex_id > 0 && !in_array($ex_id, $active_ids_by_date[$date_str], true)) {
+                        $ops[] = [
+                            'op'  => 'delete',
+                            'key' => $date_str . '_del_' . $ex_id,
+                            'id'  => $ex_id,
+                        ];
+                    }
+                }
+            }
+
+            if (count($ops) > 500) {
+                $json['error'] = 'Слишком много изменений в расписании за один раз';
+                responseJson($json);
+                exit;
+            }
+
+            $saved_ids = [];
+            foreach ($ops as $op) {
+                if ($op['op'] === 'add') {
+                    $new_id = add_schedule_lesson($target_specialist_id, $op['data']);
+                    if (!$new_id) {
+                        $json['error'] = 'Не удалось добавить занятие в расписание';
+                        responseJson($json);
+                        exit;
+                    }
+                    $saved_ids[$op['key']] = (int)$new_id;
+                } elseif ($op['op'] === 'update') {
+                    $f = schedule_lesson_fields($op['data']);
+                    $ok = $data_base->update(
+                        "UPDATE dt_schedule_lesson
+                        SET lesson_date = ?, start_time = ?, duration_min = ?, status = ?,
+                            service_id = ?, custom_title = ?, employee_id = ?,
+                            room_idx = ?, room_name = ?, level = ?
+                      WHERE id = ? AND specialist_id = ? AND deleted_at IS NULL",
+                        [
+                            $f['lesson_date'],
+                            $f['start_time'],
+                            $f['duration_min'],
+                            $f['status'],
+                            $f['service_id'],
+                            $f['custom_title'],
+                            $f['employee_id'],
+                            $f['room_idx'],
+                            $f['room_name'],
+                            $f['level'],
+                            $op['id'],
+                            $target_specialist_id,
+                        ]
+                    );
+                    if ($ok === false) {
+                        $json['error'] = 'Не удалось обновить занятие в расписании';
+                        responseJson($json);
+                        exit;
+                    }
+                } elseif ($op['op'] === 'delete') {
+                    $ok = $data_base->update(
+                        "UPDATE dt_schedule_lesson SET deleted_at = ? WHERE id = ? AND specialist_id = ? AND deleted_at IS NULL",
+                        [$now->format('Y-m-d H:i:s'), $op['id'], $target_specialist_id]
+                    );
+                    if ($ok === false) {
+                        $json['error'] = 'Не удалось удалить занятие из расписания';
+                        responseJson($json);
+                        exit;
+                    }
+                }
+            }
+        }
+    }
 
     // Массив данных для записи в базу
     $data = [

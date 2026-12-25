@@ -174,13 +174,13 @@ class Securimage
      * The width of the captcha image
      * @var int
      */
-    public $image_width = 215;
+    public $image_width = 205;
 
     /**
      * The height of the captcha image
      * @var int
      */
-    public $image_height = 80;
+    public $image_height = 60;
 
     /**
      * Font size is calculated by image height and this ratio.  Leave blank for

@@ -169,7 +169,7 @@ if (isset($_POST['classification']) && isset($_POST['email']) && isset($_POST['p
       } elseif ($email_check == 1) {
         $json['error']['email'] = '
                 <span class="basic_text">На данную почту уже отправлено письмо со ссылкой для подтверждения электронного адреса.</span>
-                <span class="basic_text">Обратитесь в поддержку, если вы не получили письмо.</span>';
+                <span class="basic_text">Если письмо с инструкциями не приходило, проверьте папку со спамом или <a href="#" class="hover-resend js-resend-confirmation">запросите письмо повторно</a>.</span>';
       }
     }
   } else {

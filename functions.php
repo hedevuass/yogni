@@ -274,6 +274,28 @@ function generateAlias($title)
     return $title;
 }
 
+//нормализация ссылки
+function normalizeLink(string $raw): string
+{
+    $value = trim($raw);
+
+    if ($value === '' || $value === '#') {
+        return '#';
+    }
+
+    // Блокируем опасные схемы (javascript:, data:, vbscript:)
+    if (preg_match('/^(javascript|data|vbscript)\s*:/i', $value)) {
+        return '#';
+    }
+
+    // Полный URL (http://, https://) или protocol-relative (//example.com/...) оставляем без изменений
+    if (preg_match('#^(https?:)?//#i', $value)) {
+        return $value;
+    }
+
+    return '/' . ltrim($value, '/');
+}
+
 /**
  * Загрузка изображений
  * @param array $file

@@ -237,13 +237,6 @@ if (!empty($inner_contacts)) {
             </div>
         </div>
     EOF;
-
-    $mobile_contacts_block = <<<EOF
-        <div class="name mobile-contacts">Контакты</div> 
-        <div class="contacts-block mobile-contacts">
-            {$contacts_list}
-        </div>
-    EOF;
 }
 if ($specialist['active'] == 0) {
     // Блок, если специалист не активен
@@ -503,6 +496,33 @@ $data['specialist'] .= <<<EOF
       <div class="reg">
           <div class="name">Форма записи</div>
           <div class="form">
+          <div class="popup-lesson-info" style="display: none;">
+            <div class="popup-lesson-info__header">
+                <span class="popup-lesson-info__icon" aria-hidden="true">
+                    <img src="/assets/img/yoga_lesson.svg" alt="">
+                </span>
+                <div class="popup-lesson-info__title" data-lesson-title></div>
+            </div>
+
+            <ul class="popup-lesson-info__meta">
+                <li class="popup-lesson-info__meta-item" data-meta-row="teacher">
+                <strong>Преподаватель:</strong> <span data-lesson-teacher></span>
+                </li>
+                <li class="popup-lesson-info__meta-item" data-meta-row="hall">
+                <strong>Зал для занятий:</strong> <span data-lesson-hall></span>
+                </li>
+                <li class="popup-lesson-info__meta-item" data-meta-row="level">
+                <strong>Уровень подготовки:</strong> <span data-lesson-level></span>
+                </li>
+            </ul>
+
+            <div class="popup-lesson-info__datetime">
+                <span class="popup-lesson-info__clock" aria-hidden="true">
+                    <img src="/assets/img/yoga_time.svg" alt="">
+                </span>
+                <span class="popup-lesson-info__datetime-text" data-lesson-datetime></span>
+            </div>
+          </div>
                 <div class="field">
                     <input class="inp" name="name" maxlength="30" type="text" placeholder="Ваше имя (не более 30 символов)" />
                     <div class="invalid-feedback"></div>
@@ -512,6 +532,9 @@ $data['specialist'] .= <<<EOF
                   <div class="invalid-feedback"></div>
                   <input type="hidden" id="specialist_mail" value="{$email}">
                   <input type="hidden" name="specialist_id" value="{$specialist_id}">
+              </div>
+              <div class="popup-write_text">
+                <p>Хотите записаться на конкретное занятие? Перейдите <span class="js-desktop-break">в <span>расписание и выберите направление и время.</span></span></p>
               </div>
               <div class="field captcha-field">
                 <div class="captcha-row">
@@ -532,14 +555,14 @@ $data['specialist'] .= <<<EOF
                     </div>
                 </div>
                 <div class="captcha-error"></div>
-                </div>
+            </div>
 
               <div class="button">
+                  <button id="send_message_to_specialist" class="popup-btn">Отправить</button>
                   <p>
                       Нажимая “Отправить”, я принимаю изложенное в документах,
                       представленных в разделе сайта “О проекте”.
                   </p>
-                  <button id="send_message_to_specialist" class="popup-btn">Отправить</button>
               </div>
           </div>
       </div>
@@ -585,11 +608,11 @@ $data['confirmation_popup'] = '
         <!-- Конец капчи -->
 
         <div class="button">
+          <button class="popup-btn send-confirmation">Подтвердить права</button>
           <p>
             Нажимая “Подтвердить права”, я принимаю изложенное в документах,
             представленных в разделе сайта “О проекте”.
           </p>
-          <button class="popup-btn send-confirmation">Подтвердить права</button>
         </div>
         <div class="bottom-links flex">
           <div>
@@ -651,10 +674,30 @@ if ($reviews_count > 0) {
     $reviews_display = "<a class=\"show-reviews\" tabindex=\"-1\" style=\"pointer-events: none; cursor: default; text-decoration: none; color: inherit;\">{$reviews_count} {$reviews_text}</a>";
 }
 
+$services_for_price = get_specialist_service($specialist['id']);
+$minPrice = null;
+if ($services_for_price && is_array($services_for_price)) {
+    foreach ($services_for_price as $svc) {
+        if (preg_match('/\d+/', trim($svc['price'] ?? ''), $matches)) {
+            $priceNum = (int)$matches[0];
+            if ($minPrice === null || $priceNum < $minPrice) $minPrice = $priceNum;
+        }
+    }
+}
+
+$price_html = '';
+if ($minPrice !== null) {
+    $formattedMinPrice = number_format($minPrice, 0, '.', "'");
+    $price_html = <<<EOF
+            <div class="meta-price">от {$formattedMinPrice} ₽</div>
+EOF;
+}
+
 $data['specialist'] .= <<<HTML
 <div class="rating">
     <span>{$stars}</span>
     {$reviews_display}
+    {$price_html}
 </div>
 HTML;
 
@@ -666,14 +709,21 @@ if (!empty($specialist['metro'])) {
 }
 
 // Ссылка-триггер для плавного скролла к элементу с классом "map"
+$hasContacts = !empty($inner_contacts);
+$mobileText = $hasContacts ? '<span class="mobile-only"> контакты и</span> ' : ' ';
 $mapLink = ' <a href="#" '
     . 'style="color: #4F77B4; text-decoration: none;" '
     . 'onclick="
         (function(){
             var el = document.querySelector(\'.map\');
+            var contacts = document.querySelector(\'.mobile-contacts\');
             if (!el) return false;
             if (window.innerWidth <= 768) {
-                var top = el.getBoundingClientRect().top + window.pageYOffset - 50;
+                if (contacts) {
+                    var top = contacts.getBoundingClientRect().top + window.pageYOffset - 50;
+                } else {
+                    var top = el.getBoundingClientRect().top + window.pageYOffset - 50;
+                }
                 window.scrollTo({ top: top, behavior: \'smooth\' });
             } else {
                 el.scrollIntoView({ behavior: \'smooth\' });
@@ -681,7 +731,7 @@ $mapLink = ' <a href="#" '
         })();
         return false;
     ">'
-    . '(<u>посмотреть адрес на карте</u>)'
+    . '(<u>посмотреть' . $mobileText . 'адрес на карте</u>)'
     . '</a>';
 
 
@@ -798,6 +848,9 @@ $data['specialist'] .= <<<EOF
     </div>
 EOF;
 
+// Расписание занятий
+$data['specialist'] .= block_class_schedule($specialist, $name);
+
 // Направления работы
 $specializations = get_specialist_specialization($specialist['id']);
 $ways = block_ways($specialist, $specializations);
@@ -817,6 +870,15 @@ $data['services_popup'] = $prices['popup'];
 $reviews = block_reviews($specialist, $title_reviews, $name_reviews);
 $data['services'] .= $reviews['desctop'];
 $data['reviews_popup'] .= $reviews['popup'];
+
+if (!empty($inner_contacts)) {
+    $data['services'] .= <<<EOF
+        <div class="contacts-block mobile-contacts">
+        <div class="name mobile-contacts">Контакты</div> 
+            {$contacts_list}
+        </div>
+    EOF;
+}
 
 // График работы
 if (!empty($specialist['schedule'])) {
@@ -1117,6 +1179,166 @@ function education(array $specialist): string
     }
 
     return '';
+}
+
+function block_class_schedule(array $specialist, string $title): string
+{
+    $months = [
+        'Январь',
+        'Февраль',
+        'Март',
+        'Апрель',
+        'Май',
+        'Июнь',
+        'Июль',
+        'Август',
+        'Сентябрь',
+        'Октябрь',
+        'Ноябрь',
+        'Декабрь'
+    ];
+
+    $levels_map = [
+        '1' => 'L-1 (начальный)',
+        '2' => 'L-2 (лёгкий)',
+        '3' => 'L-3 (средний)',
+        '4' => 'L-4 (интенсивный)',
+    ];
+
+    $tz    = new DateTimeZone('Europe/Moscow');
+    $today = new DateTimeImmutable('today', $tz);
+    $start = $today->modify('monday this week');
+
+    $weeks_to_render = 2;
+    $end = $start->modify('+' . ($weeks_to_render * 7 - 1) . ' days');
+
+    $period = $months[(int)$start->format('n') - 1];
+    if ($start->format('Y-m') !== $end->format('Y-m')) {
+        $period .= ' - ' . $months[(int)$end->format('n') - 1];
+    }
+    $period .= ' ' . $end->format('Y');
+
+    $specialist_id = (int)$specialist['id'];
+    $dicts = get_schedule_dicts($specialist);
+    $popup_teachers = $dicts['teachers'] ?? [];
+    $popup_halls    = $dicts['halls'] ?? [];
+
+    $now = new DateTimeImmutable('now', $tz);
+    $db_lessons = get_schedule_lessons($specialist_id, $start->format('Y-m-d'), $end->format('Y-m-d'), $now);
+
+    $directions = [];
+    foreach ($db_lessons as $date => $lessons) {
+        foreach ($lessons as $lesson) {
+            if (!empty($lesson['service_id'])) {
+                $title_service = $lesson['service_title'] ?? 'Без названия';
+                $directions[$lesson['service_id']] = $title_service;
+            }
+            if (!empty($lesson['custom_title'])) {
+                $directions['custom_' . $lesson['custom_title']] = $lesson['custom_title'];
+            }
+        }
+    }
+    asort($directions);
+
+    $filters_config = [
+        'time' => [
+            'label' => 'Время занятия',
+            'items' => [
+                'morning' => 'Утро',
+                'day'     => 'День',
+                'evening' => 'Вечер'
+            ]
+        ],
+        'direction' => [
+            'label' => 'Направление',
+            'items' => $directions
+        ],
+        'teacher' => [
+            'label' => 'Преподаватель',
+            'items' => $popup_teachers
+        ],
+        'hall' => [
+            'label' => 'Зал для занятий',
+            'items' => $popup_halls
+        ],
+        'level' => [
+            'label' => 'Уровень подготовки',
+            'items' => $levels_map
+        ]
+    ];
+
+    $filters_html = '<div class="filter">';
+
+    foreach ($filters_config as $filter_key => $filter) {
+        $filters_html .= '<div class="custom-filter-select" id="filter-' . $filter_key . '">';
+        $filters_html .= '<div class="custom-select-trigger"><span>' . $filter['label'] . '</span></div>';
+        $filters_html .= '<div class="custom-select-dropdown">';
+        $filters_html .= '<div class="custom-select-scroll">';
+
+        if (!empty($filter['items'])) {
+            foreach ($filter['items'] as $val => $item_title) {
+                $filters_html .= '<label class="dropdown-item">';
+                $filters_html .= '<span>' . htmlspecialchars($item_title) . '</span>';
+                $filters_html .= '<input type="checkbox" value="' . htmlspecialchars($val) . '">';
+                $filters_html .= '</label>';
+            }
+        }
+
+        $filters_html .= '</div>';
+        $filters_html .= '<div class="dropdown-divider"></div>';
+        $filters_html .= '<div class="custom-select-footer">';
+        $filters_html .= '<span class="btn-confirm-selection">Подтвердить</span>';
+        $filters_html .= '<span class="btn-reset-selection">Сбросить</span>';
+        $filters_html .= '</div>';
+        $filters_html .= '<input type="hidden" class="confirmed-values" id="res-' . $filter_key . '" value="">';
+        $filters_html .= '</div>';
+        $filters_html .= '</div>';
+    }
+
+    $filters_html .= '</div>';
+
+    $now = new DateTimeImmutable('now', $tz);
+
+    $grids_html = '';
+    for ($w = 0; $w < $weeks_to_render; $w++) {
+        $w_start = $start->modify("+{$w} week");
+        $grids_html .= render_public_schedule_week($specialist_id, $w_start, $w, $dicts, $today, $now, $w === 0);
+    }
+
+    return <<<EOF
+    <div class="public-schedule" data-specialist-id="{$specialist_id}">
+            <div class="public-schedule__inner">
+                <div class="public-schedule__sticky">
+                    <div class="public-schedule__head">
+                        <h2 class="public-schedule__title">Расписание занятий в студии йоги {$title}</h2>
+                        <div class="public-schedule__period">
+                            <span class="public-schedule__period-text">{$period}</span>
+                            <button type="button" class="public-schedule__calendar" aria-label="Выбрать дату"></button>
+                        </div>
+                    </div>
+                    <div class="public-schedule__filters">
+                        {$filters_html}
+                        <button type="button" class="public-schedule__apply">Применить<span class="public-schedule__apply-more"> фильтры</span></button>
+                    </div>
+                    <div class="public-schedule__week"
+                        data-today="{$today->format('Y-m-d')}"
+                        data-start="{$start->format('Y-m-d')}"
+                        data-selected="{$today->format('Y-m-d')}"
+                        data-weeks-total="{$weeks_to_render}">
+                        <button type="button" class="public-schedule__arrow public-schedule__arrow--prev" data-dir="-1" aria-label="Предыдущая неделя">
+                            <img class="arrow-on" src="/assets/img/arrow-left.svg" alt="">
+                            <img class="arrow-off" src="/assets/img/arrow-left-disabled.svg" alt="">
+                        </button>
+                        <div class="public-schedule__days"></div>
+                        <button type="button" class="public-schedule__arrow public-schedule__arrow--next" data-dir="1" aria-label="Следующая неделя">
+                            <img src="/assets/img/arrow-right.svg" alt="" loading="lazy">
+                        </button>
+                    </div>
+                </div>
+                {$grids_html}
+            </div>
+        </div>
+    EOF;
 }
 /**
  * @param array $specialist
@@ -1439,7 +1661,7 @@ function block_reviews(array $specialist, string $title, string $name): array
                 </div>
             EOF;
 
-            if ($key > 2) continue;
+            if ($key > 1) continue;
 
             $code['desctop'] .= <<<EOF
                 <div class="item item-desctop">
@@ -1548,7 +1770,7 @@ function block_schedule(string $schedule): string
 
         if ($items !== '') {
             $output = <<<EOF
-                <div class="days">
+                <div style="display: none;" class="days">
                     <h2 class="name">График работы</h2>
                     {$items}
                 </div>
@@ -1729,7 +1951,7 @@ function block_blog(array $specialist, string $title, string $name): string
             $code .= <<<EOF
                 <div class="articles">
                     <h2 class="name">Блог $title $name</h2>
-                    <p class="empty-blog">В блоге еще нет записей.</p>
+                    <p class="empty-blog">В блоге ещё нет записей.</p>
                 </div>
             EOF;
         }
@@ -2140,6 +2362,11 @@ function generateSpecialistJsonLd(array $specialist, ?array $other = null): arra
         }
     } */
 
+    $scheduleEvents = generateSpecialistScheduleEvents($specialist, $jsonLd['address']);
+    if (!empty($scheduleEvents)) {
+        $jsonLd['event'] = $scheduleEvents;
+    }
+
     return $jsonLd;
 }
 
@@ -2327,6 +2554,416 @@ function generateAuthorPublicationsJsonLd(array $posts, array $specialist): stri
     return '<script type="application/ld+json">' . PHP_EOL .
         json_encode($jsonLd, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_PRETTY_PRINT) .
         PHP_EOL . '</script>';
+}
+
+/**
+ * Формирует массив Event с расписанием (Schedule + exceptDate + разовые замены),
+ * учитывая объединение дней недели в byDay и разовые замены преподавателя, зала или длительности.
+ */
+function generateSpecialistScheduleEvents(array $specialist, array $studioAddress): array
+{
+    $specialistId = (int)($specialist['id'] ?? 0);
+    if ($specialistId <= 0) {
+        return [];
+    }
+
+    // Убираем пустые поля из адреса (например, пустой description)
+    $cleanAddress = array_filter($studioAddress, fn($v) => $v !== null && $v !== '');
+
+    $tz    = new DateTimeZone('Europe/Moscow');
+    $today = new DateTimeImmutable('today', $tz);
+    $now   = new DateTimeImmutable('now', $tz);
+
+    $start = $today->modify('monday this week');
+    $weeks = 4;
+    $end   = $start->modify('+' . ($weeks * 7 - 1) . ' days');
+
+    $dbLessons = get_schedule_lessons($specialistId, $start->format('Y-m-d'), $end->format('Y-m-d'), $now);
+    if (empty($dbLessons)) {
+        return [];
+    }
+
+    $dicts         = get_schedule_dicts($specialist);
+    $popupTeachers = $dicts['teachers'] ?? [];
+    $popupHalls    = $dicts['halls'] ?? [];
+
+    $schemaDays = [
+        1 => 'https://schema.org/Monday',
+        2 => 'https://schema.org/Tuesday',
+        3 => 'https://schema.org/Wednesday',
+        4 => 'https://schema.org/Thursday',
+        5 => 'https://schema.org/Friday',
+        6 => 'https://schema.org/Saturday',
+        7 => 'https://schema.org/Sunday',
+    ];
+
+    // Определяем реальную границу заполненного расписания студии по активным занятиям
+    $filledDates = [];
+    foreach ($dbLessons as $ymd => $lessons) {
+        foreach ($lessons as $lesson) {
+            if (($lesson['status'] ?? '') !== 'closed') {
+                $filledDates[] = $ymd;
+                break;
+            }
+        }
+    }
+
+    if (empty($filledDates)) {
+        return [];
+    }
+
+    sort($filledDates);
+    $lastFilledDate = new DateTimeImmutable(end($filledDates), $tz);
+    $horizonEnd     = $lastFilledDate->modify('sunday this week');
+    if ($horizonEnd > $end) {
+        $horizonEnd = $end;
+    }
+
+    // 1. Первичная группировка по дню недели, времени начала, направлению и уровню
+    //    Сохраняем отдельно активные и закрытые занятия (закрытые нужны для разрешения ничьих)
+    $rawWeekdayGroups = [];
+    foreach ($dbLessons as $ymd => $lessons) {
+        $dateObj = DateTimeImmutable::createFromFormat('!Y-m-d', $ymd, $tz);
+        if (!$dateObj) {
+            continue;
+        }
+        $dow = (int)$dateObj->format('N');
+
+        foreach ($lessons as $lesson) {
+            $time     = substr((string)($lesson['time'] ?? ''), 0, 5);
+            $duration = (int)($lesson['duration'] ?? 0);
+            if ($time === '' || $duration <= 0) {
+                continue;
+            }
+
+            $dirKey   = !empty($lesson['service_id'])
+                ? 's_' . $lesson['service_id']
+                : 'c_' . trim((string)($lesson['custom_title'] ?? ''));
+            $levelKey = (string)($lesson['level'] ?? '');
+            $isClosed = (($lesson['status'] ?? '') === 'closed');
+
+            $baseKey = implode('|', [$dow, $time, $dirKey, $levelKey, $duration]);
+            if (!isset($rawWeekdayGroups[$baseKey]['meta'])) {
+                $rawWeekdayGroups[$baseKey]['meta'] = [
+                    'dow'     => $dow,
+                    'time'    => $time,
+                    'dir_key' => $dirKey,
+                    'title'   => trim((string)($lesson['custom_title'] ?: ($lesson['service_title'] ?? 'Занятие'))),
+                    'level'   => $levelKey,
+                ];
+            }
+
+            if ($isClosed) {
+                $rawWeekdayGroups[$baseKey]['closed'][$ymd][] = $lesson;
+            } else {
+                $rawWeekdayGroups[$baseKey]['dates'][$ymd][] = $lesson;
+            }
+        }
+    }
+
+    // Разделяем параллельные группы, если в один день и время идут два одинаковых занятия в разных залах
+    $weekdaySlots = [];
+    foreach ($rawWeekdayGroups as $baseKey => $group) {
+        if (empty($group['dates'])) {
+            continue;
+        }
+
+        $hasParallel = false;
+        foreach ($group['dates'] as $dayLessons) {
+            if (count($dayLessons) > 1) {
+                $hasParallel = true;
+                break;
+            }
+        }
+
+        if (!$hasParallel) {
+            $byDate = [];
+            foreach ($group['dates'] as $ymd => $dayLessons) {
+                $byDate[$ymd] = $dayLessons[0];
+            }
+            $closedByDate = [];
+            foreach (($group['closed'] ?? []) as $ymd => $dayLessons) {
+                $closedByDate[$ymd] = $dayLessons[0];
+            }
+
+            $weekdaySlots[$baseKey] = [
+                'meta'           => $group['meta'],
+                'by_date'        => $byDate,
+                'closed_by_date' => $closedByDate,
+            ];
+        } else {
+            foreach ($group['dates'] as $ymd => $dayLessons) {
+                foreach ($dayLessons as $idx => $lesson) {
+                    $roomKey = (string)($lesson['room_idx'] ?? '');
+                    $subKey  = $baseKey . '|' . $roomKey . '|' . $idx;
+                    $weekdaySlots[$subKey]['meta']           = $group['meta'];
+                    $weekdaySlots[$subKey]['by_date'][$ymd]  = $lesson;
+                    $weekdaySlots[$subKey]['closed_by_date'] = [];
+                }
+            }
+        }
+    }
+
+    // Определяет доминирующее значение поля независимо от других параметров
+    // При равенстве среди активных занятий использует закрытые занятия как тай-брейкер
+    $pickDominantValue = function (array $activeLessons, array $closedLessons, string $field, bool $asInt = false) {
+        $activeCounts = [];
+        $minIds       = [];
+
+        foreach ($activeLessons as $lesson) {
+            $val = $asInt ? (int)($lesson[$field] ?? 0) : (string)($lesson[$field] ?? '');
+            $activeCounts[$val] = ($activeCounts[$val] ?? 0) + 1;
+
+            $id = isset($lesson['id']) ? (int)$lesson['id'] : PHP_INT_MAX;
+            if (!isset($minIds[$val]) || $id < $minIds[$val]) {
+                $minIds[$val] = $id;
+            }
+        }
+
+        $maxActive = max($activeCounts);
+        $tied      = array_keys(array_filter($activeCounts, fn($cnt) => $cnt === $maxActive));
+
+        if (count($tied) === 1) {
+            return $asInt ? (int)$tied[0] : (string)$tied[0];
+        }
+
+        // Тай-брейкер 1: учитываем закрытые занятия этого же слота
+        $closedCounts = [];
+        foreach ($closedLessons as $lesson) {
+            $val = $asInt ? (int)($lesson[$field] ?? 0) : (string)($lesson[$field] ?? '');
+            $closedCounts[$val] = ($closedCounts[$val] ?? 0) + 1;
+        }
+
+        usort($tied, function ($a, $b) use ($activeCounts, $closedCounts, $minIds) {
+            $totalA = ($activeCounts[$a] ?? 0) + ($closedCounts[$a] ?? 0);
+            $totalB = ($activeCounts[$b] ?? 0) + ($closedCounts[$b] ?? 0);
+            if ($totalA !== $totalB) {
+                return $totalB <=> $totalA;
+            }
+            // Тай-брейкер 2: более ранняя запись в БД (исходное занятие до правки)
+            return ($minIds[$a] ?? PHP_INT_MAX) <=> ($minIds[$b] ?? PHP_INT_MAX);
+        });
+
+        return $asInt ? (int)$tied[0] : (string)$tied[0];
+    };
+
+    // 2. Определяем основной набор (преподаватель, зал, длительность) для каждого дня недели
+    //    и объединяем совпадающие серии в единый Schedule с массивом byDay
+    $mergedSeries = [];
+    foreach ($weekdaySlots as $wSlot) {
+        $meta          = $wSlot['meta'];
+        $byDate        = $wSlot['by_date'];
+        $closedByDate  = $wSlot['closed_by_date'] ?? [];
+
+        $mainEmpKey  = $pickDominantValue($byDate, $closedByDate, 'employee_id', false);
+        $mainRoomIdx = $pickDominantValue($byDate, $closedByDate, 'room_idx', false);
+        $mainDur     = $pickDominantValue($byDate, $closedByDate, 'duration', true);
+
+        $seriesKey = implode('|', [
+            $meta['time'],
+            $meta['dir_key'],
+            $meta['level'],
+            $mainEmpKey,
+            $mainRoomIdx,
+            $mainDur,
+        ]);
+
+        if (!isset($mergedSeries[$seriesKey])) {
+            $mergedSeries[$seriesKey] = [
+                'meta'         => $meta,
+                'main_variant' => [
+                    'employee_id' => $mainEmpKey,
+                    'room_idx'    => $mainRoomIdx,
+                    'duration'    => $mainDur,
+                ],
+                'dows'         => [],
+                'by_date'      => [],
+            ];
+        }
+
+        $mergedSeries[$seriesKey]['dows'][$meta['dow']] = $meta['dow'];
+        $mergedSeries[$seriesKey]['by_date'] += $byDate;
+    }
+
+    $getHallName = function (string $roomIdx) use ($popupHalls, $specialist): string {
+        return ($roomIdx !== '' && isset($popupHalls[$roomIdx]))
+            ? trim((string)$popupHalls[$roomIdx])
+            : trim((string)($specialist['company'] ?? 'Зал студии'));
+    };
+
+    $buildLocation = function (string $roomIdx) use ($getHallName, $cleanAddress): array {
+        return [
+            '@type'   => 'Place',
+            'name'    => $getHallName($roomIdx),
+            'address' => $cleanAddress,
+        ];
+    };
+
+    $buildPerformer = function (string $employeeId) use ($popupTeachers): ?array {
+        if ($employeeId === '' || empty($popupTeachers[$employeeId])) {
+            return null;
+        }
+        return [
+            '@type'    => 'Person',
+            'name'     => trim((string)$popupTeachers[$employeeId]),
+            'jobTitle' => 'Преподаватель',
+        ];
+    };
+
+    $events = [];
+
+    foreach ($mergedSeries as $series) {
+        $meta        = $series['meta'];
+        $mainVariant = $series['main_variant'];
+        $mainEmpKey  = $mainVariant['employee_id'];
+        $mainRoomIdx = $mainVariant['room_idx'];
+        $mainDur     = $mainVariant['duration'];
+
+        $dows = array_values($series['dows']);
+        sort($dows);
+
+        $byDate = $series['by_date'];
+        ksort($byDate);
+
+        $allDates    = array_keys($byDate);
+        $seriesStart = new DateTimeImmutable(reset($allDates), $tz);
+        $seriesEnd   = ($horizonEnd >= $seriesStart) ? $horizonEnd : $seriesStart;
+
+        $exceptDates      = [];
+        $replacementItems = [];
+
+        for ($cursor = $seriesStart; $cursor <= $seriesEnd; $cursor = $cursor->modify('+1 day')) {
+            $curDow = (int)$cursor->format('N');
+            if (!in_array($curDow, $dows, true)) {
+                continue;
+            }
+
+            $curYmd = $cursor->format('Y-m-d');
+            $lesson = $byDate[$curYmd] ?? null;
+
+            $occStartDt = DateTimeImmutable::createFromFormat('Y-m-d H:i', $curYmd . ' ' . $meta['time'], $tz);
+            if (!$occStartDt) {
+                continue;
+            }
+            $occIso = $occStartDt->format('c');
+
+            // 1. Занятие удалено или закрыто -> добавляем в общий exceptDate
+            if (!$lesson) {
+                $exceptDates[] = $occIso;
+                continue;
+            }
+
+            $curEmpKey  = (string)($lesson['employee_id'] ?? '');
+            $curRoomIdx = (string)($lesson['room_idx'] ?? '');
+            $curDur     = (int)($lesson['duration'] ?? 0);
+
+                        $teacherChanged = ($curEmpKey !== $mainEmpKey);
+            $roomChanged    = ($curRoomIdx !== $mainRoomIdx);
+
+            // 2. Замена преподавателя или зала -> исключаем из Schedule и создаём разовый Event
+            if ($teacherChanged || $roomChanged) {
+                $exceptDates[] = $occIso;
+
+                $occEndDt  = $occStartDt->modify('+' . $curDur . ' minutes');
+                $descParts = [];
+                if ($meta['level'] !== '') {
+                    $descParts[] = 'Уровень подготовки: L-' . (int)$meta['level'];
+                }
+
+                $changeLabels = [];
+                if ($teacherChanged) {
+                    $changeLabels[] = 'замена преподавателя';
+                    $mainName = $popupTeachers[$mainEmpKey] ?? '';
+                    $repName  = $popupTeachers[$curEmpKey] ?? '';
+                    if ($repName !== '' && $mainName !== '') {
+                        $descParts[] = "Занятие проводит {$repName} вместо {$mainName}";
+                    } elseif ($repName !== '') {
+                        $descParts[] = "Занятие проводит {$repName}";
+                    }
+                }
+                if ($roomChanged) {
+                    $changeLabels[] = 'перенос в другой зал';
+                    $newHallName    = $getHallName($curRoomIdx);
+                    $mainHallName   = $getHallName($mainRoomIdx);
+                    if ($mainHallName !== '' && $newHallName !== $mainHallName) {
+                        $descParts[] = "Занятие пройдёт в зале «{$newHallName}» вместо «{$mainHallName}»";
+                    } else {
+                        $descParts[] = "Занятие пройдёт в зале «{$newHallName}»";
+                    }
+                }
+
+
+                $suffix = !empty($changeLabels) ? ' (' . implode(', ', $changeLabels) . ')' : '';
+
+                $repEvent = [
+                    '@type'     => 'Event',
+                    'name'      => $meta['title'],
+                    'duration'  => 'PT' . $curDur . 'M',
+                    'startDate' => $occStartDt->format('c'),
+                    'endDate'   => $occEndDt->format('c'),
+                    'location'  => $buildLocation($curRoomIdx),
+                ];
+
+                if (!empty($descParts)) {
+                    $repEvent['description'] = implode('. ', $descParts) . '.';
+                }
+
+                $repPerformer = $buildPerformer($curEmpKey);
+                if ($repPerformer) {
+                    $repEvent['performer'] = $repPerformer;
+                }
+
+                $replacementItems[] = $repEvent;
+            }
+        }
+
+        $sampleStart = DateTimeImmutable::createFromFormat('Y-m-d H:i', $seriesStart->format('Y-m-d') . ' ' . $meta['time'], $tz);
+        $sampleEnd   = $sampleStart->modify('+' . $mainDur . ' minutes');
+
+        $byDayValue = (count($dows) === 1)
+            ? $schemaDays[$dows[0]]
+            : array_map(fn(int $d): string => $schemaDays[$d], $dows);
+
+        $schedule = [
+            '@type'            => 'Schedule',
+            'startDate'        => $seriesStart->format('Y-m-d'),
+            'endDate'          => $seriesEnd->format('Y-m-d'),
+            'repeatFrequency'  => 'P1W',
+            'byDay'            => $byDayValue,
+            'startTime'        => $sampleStart->format('H:i:sP'),
+            'endTime'          => $sampleEnd->format('H:i:sP'),
+            'scheduleTimezone' => 'Europe/Moscow',
+        ];
+
+        if (!empty($exceptDates)) {
+            $schedule['exceptDate'] = $exceptDates;
+        }
+
+        $scheduleEvent = [
+            '@type'         => 'Event',
+            'name'          => $meta['title'],
+            'duration'      => 'PT' . $mainDur . 'M',
+            'eventSchedule' => $schedule,
+            'location'      => $buildLocation($mainRoomIdx),
+        ];
+
+        if ($meta['level'] !== '') {
+            $scheduleEvent['description'] = 'Уровень подготовки: L-' . (int)$meta['level'] . '.';
+        }
+
+        $performer = $buildPerformer($mainEmpKey);
+        if ($performer) {
+            $scheduleEvent['performer'] = $performer;
+        }
+
+        $events[] = $scheduleEvent;
+
+        foreach ($replacementItems as $repItem) {
+            $events[] = $repItem;
+        }
+    }
+
+    return $events;
 }
 
 // Пример использования

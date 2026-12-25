@@ -10,10 +10,7 @@ if (isset($_POST['action']) && $_POST['action'] === 'verify_code') {
     $review_id = (int)$_POST['review_id'];
     $user_code = trim($_POST['verification_code']);
 
-    // Проверяем код в базе данных
-    // Тебе нужно будет создать простую функцию check_review_code($id, $code)
     if (check_review_code($review_id, $user_code)) {
-        // Если код верный, активируем отзыв (ставим is_active = 1)
         activate_review($review_id);
         $json['success'] = 'Спасибо! Ваш отзыв успешно подтвержден и опубликован.';
     } else {

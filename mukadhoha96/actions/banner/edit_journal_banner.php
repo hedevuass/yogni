@@ -11,6 +11,12 @@ if (isset($_POST['id'])) {
         $data[$key] = clean_elem_form($value);
     }
 
+    foreach (['alias', 'button_link'] as $linkField) {
+        if (isset($data[$linkField])) {
+            $data[$linkField] = normalizeLink((string)$data[$linkField]);
+        }
+    }
+
     // Добавляем данные в ответ для отладки
     $response['debug'] = [
         'received_data' => $data

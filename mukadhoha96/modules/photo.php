@@ -100,6 +100,17 @@ if (isset($_POST['action']) && $_POST['action'] === 'load_full_table') {
 $pro_photos = get_pro_photo();
 
 $pro_photo_list = get_pro_photo_list(5);
+
+function getProPhotoLabel(array $proPhoto): string
+{
+    $id = (string)($proPhoto['pro_photo_id'] ?? '');
+
+    if ($id === '4') {
+        return 'Съемка сотрудников';
+    }
+
+    return htmlspecialchars_decode((string)($proPhoto['title'] ?? ''));
+}
 ?>
 <div id="photoPage" class="wrapper">
     <?php if ($userRole == 'superadmin'): ?>
@@ -266,7 +277,7 @@ $pro_photo_list = get_pro_photo_list(5);
                         <td><?= htmlspecialchars_decode($pro_photo['specialist_email']) ?></td>
                         <td>+7 <?= htmlspecialchars_decode($pro_photo['specialist_phone']) ?></td>
                         <td>
-                            <?= ($pro_photo['pro_photo_id'] == 4) ? 'Съемка сотрудников' : htmlspecialchars_decode($pro_photo['title']) ?>
+                            <?= getProPhotoLabel($pro_photo) ?>
                         </td>
                         <td><?= ($pro_photo['emp_quantity']) ? $pro_photo['emp_quantity'] : '-' ?></td>
                         <td><?= $status ?></td>
@@ -309,12 +320,10 @@ $pro_photo_list = get_pro_photo_list(5);
                             order: [
                                 [0, 'desc']
                             ],
-                            columnDefs: [
-                                {
-                                    targets: '_all', 
-                                    type: 'string'
-                                }
-                            ]
+                            columnDefs: [{
+                                targets: '_all',
+                                type: 'string'
+                            }]
                         });
                     }
                 });

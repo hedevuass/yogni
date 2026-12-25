@@ -1,5 +1,5 @@
 <?php
-session_start(); // Запускаем сессию
+session_start();
 
 require_once __DIR__ . '/../../vendor/autoload.php';
 
@@ -12,229 +12,329 @@ include $_SERVER['DOCUMENT_ROOT'] . '/actions/database/functions.php';
 include $_SERVER['DOCUMENT_ROOT'] . '/functions.php';
 include $_SERVER['DOCUMENT_ROOT'] . '/actions/mail/send_mail.php';
 
-// Получаем данные из POST (с формы оплаты для физического лица)
-$client_name  = $_POST['client_name']  ?? 'Client Name';
-$reg_email = $_POST['reg_email'] ?? '';
-$client_email = !empty($_POST['client_email']) ? $_POST['client_email'] : $reg_email;
-$client_phone = $_POST['client_phone'];
-$pay_amount   = isset($_POST['pay_amount']) ? (float) $_POST['pay_amount'] : 1000;
-$service_type = $_POST['service_type'] ?? 'default';
+header('Content-Type: application/json; charset=utf-8');
 
-$serviceId  = $_POST['service_id']    ?? null;
-$dateStart  = $_POST['date_start']    ?? null;
-$dateEnd    = $_POST['date_end']      ?? null;
+// Данные из POST (фолбэк на clientid, пока во фронте не переименовано поле)
+$client_name = trim((string) ($_POST['client_name'] ?? ''));
+if ($client_name === '') {
+    $client_name = trim((string) ($_POST['clientid'] ?? ''));
+}
+if ($client_name === '') {
+    $client_name = 'Client Name';
+}
 
-$service_type = $_POST['service_type'];
+$reg_email    = trim((string) ($_POST['reg_email'] ?? ''));
+$client_email = !empty($_POST['client_email']) ? trim((string) $_POST['client_email']) : $reg_email;
+$client_phone = trim((string) ($_POST['client_phone'] ?? ''));
+$pay_amount   = isset($_POST['pay_amount']) ? (float) $_POST['pay_amount'] : 1000.0;
+$service_type = trim((string) ($_POST['service_type'] ?? 'default'));
 
-// Дополнительные данные
+$serviceId    = $_POST['service_id']   ?? null;
+$dateStart    = $_POST['date_start']   ?? null;
+$dateEnd      = $_POST['date_end']     ?? null;
 $service_name = $_POST['service_name'] ?? 'Test Service';
-// Забираем orderId, переданный из формы
-$orderId      = $_POST['orderId'] ?? '';
-
-// Данные для авторизации в Paykeeper
-$user = $_ENV['PAYKEEPER_USER'];
-$password = $_ENV['PAYKEEPER_PASSWORD'];
-$server_paykeeper = $_ENV['PAYKEEPER_SERVER'];
+$orderId      = trim((string) ($_POST['orderId'] ?? ''));
 
 // Определяем tableType на основе service_name
 $serviceToTable = [
-    'Подключение тарифа' => 'tariff',
+    'Подключение тарифа'                 => 'tariff',
     'Размещение карточки в промо-блоках' => 'promo',
-    'Подключение опции' => 'option'
+    'Подключение опции'                  => 'option',
 ];
 $tableType = $serviceToTable[$service_name] ?? null;
 
 if (!$tableType) {
     http_response_code(400);
-    echo json_encode(['error' => 'Недопустимое значение service_name']);
+    echo json_encode(['success' => false, 'error' => 'Недопустимое значение service_name'], JSON_UNESCAPED_UNICODE);
     exit;
 }
 
-// Проверяем, есть ли в сессии свежий токен
-$token_ttl = 600; // время жизни токена
-if (
-    empty($_SESSION['paykeeper_token']) ||
-    empty($_SESSION['paykeeper_token_time']) ||
-    $_SESSION['paykeeper_token_time'] < time() - $token_ttl
-) {
-    // Нужно получить новый токен
-    $base64 = base64_encode("$user:$password");
-    $headers = [
-        'Content-Type: application/x-www-form-urlencoded',
-        'Authorization: Basic ' . $base64
-    ];
+$tableMap = [
+    'tariff' => 'dt_tariff_list',
+    'promo'  => 'dt_promo_list',
+    'option' => 'dt_options_list',
+];
+$targetTable = $tableMap[$tableType] ?? null;
 
-    $token_response = file_get_contents(
-        $server_paykeeper . '/info/settings/token/',
-        false,
-        stream_context_create([
-            'http' => [
-                'method'       => 'GET',
-                'header'       => implode("\r\n", $headers),
-                'ignore_errors' => true
-            ]
-        ])
-    );
-    $token_data = json_decode($token_response, true);
-    $token = $token_data['token'] ?? null;
-    if (!$token) {
-        http_response_code(500);
-        echo json_encode(['success' => false, 'error' => 'Не удалось получить токен']);
-        exit;
-    }
+// ОПЛАТА (И СБП, И КАРТА) С ФИСКАЛИЗАЦИЕЙ -> ЧЕРЕЗ ЭКВАЙРИНГ ТОЧКА БАНК
+$isSbp         = ($service_type === 'sbp_default');
+$paymentModes  = $isSbp ? ['sbp'] : ['card'];
+$dbPaymentType = $isSbp ? 'qrc' : 'card';
+$paymentSystem = $isSbp ? 'tochka_sbp' : 'tochka_card';
 
-    // Кэшируем токен в сессии
-    $_SESSION['paykeeper_token']      = $token;
-    $_SESSION['paykeeper_token_time'] = time();
-} else {
-    // Берём токен из сессии
-    $token = $_SESSION['paykeeper_token'];
+$acquiringApiUrl = 'https://enter.tochka.com/uapi/acquiring/v1.0/payments_with_receipt';
+$authToken       = trim((string) ($_ENV['TOCHKA_TOKEN'] ?? ''));
+$customerCode    = '300007369';
+$merchantId      = trim((string) ($_ENV['TOCHKA_MERCHANT_ID'] ?? '200000000049773')); // YOGOORT.RU
+$taxSystemCode   = 'usn_income';      // УСН Доходы
+$vatType         = trim((string) ($_ENV['TOCHKA_VAT_TYPE'] ?? 'none')); // Без НДС
+
+if ($authToken === '') {
+    http_response_code(500);
+    echo json_encode(['success' => false, 'error' => 'Не задан TOCHKA_TOKEN в .env'], JSON_UNESCAPED_UNICODE);
+    exit;
 }
 
-// Формируем success_url и данные для preview
-$success_url = 'https://yogoort.ru/cabinet/page_promo?orderId=' . urlencode($orderId);
-$payment_data = [
-    'orderid'      => $orderId,
-    'pay_amount'   => $pay_amount,
-    'clientid'     => $client_name,
-    'client_email' => $client_email,
-    'service_name' => $service_name,
-    'client_phone' => $client_phone,
-    'token'        => $token,
-    'success_url'  => $success_url
-];
+$tochkaRequest = function (string $url, string $method = 'GET', ?array $postData = null) use ($authToken): array {
+    $body = ($method === 'POST' && $postData !== null)
+        ? json_encode($postData, JSON_UNESCAPED_UNICODE)
+        : null;
 
-// Делаем preview-запрос
-$base64 = base64_encode("$user:$password");
-$headers = [
-    'Content-Type: application/x-www-form-urlencoded',
-    'Authorization: Basic ' . $base64
-];
-$preview_response = file_get_contents(
-    $server_paykeeper . '/change/invoice/preview/',
-    false,
-    stream_context_create([
-        'http' => [
-            'method'       => 'POST',
-            'header'       => implode("\r\n", $headers),
-            'content'      => http_build_query($payment_data),
-            'ignore_errors' => true
-        ]
-    ])
-);
-$preview = json_decode($preview_response, true);
+    if (function_exists('curl_init')) {
+        $headers = [
+            'Authorization: Bearer ' . $authToken,
+            'Accept: application/json',
+            'Expect:',
+        ];
+        if ($body !== null) {
+            $headers[] = 'Content-Type: application/json';
+            $headers[] = 'Content-Length: ' . strlen($body);
+        }
 
-if (!empty($preview['invoice_id']) && !empty($preview['invoice_url'])) {
-    // Таблицы, в которых хранятся данные перед модерацией
-    $tableMap = [
-        'tariff' => 'dt_tariff_list',
-        'promo'  => 'dt_promo_list',
-        'option' => 'dt_options_list'
+        $ch = curl_init($url);
+        curl_setopt_array($ch, [
+            CURLOPT_RETURNTRANSFER => true,
+            CURLOPT_FOLLOWLOCATION => true,
+            CURLOPT_CONNECTTIMEOUT => 10,
+            CURLOPT_TIMEOUT        => 15,
+            CURLOPT_IPRESOLVE      => CURL_IPRESOLVE_V4,
+            CURLOPT_CUSTOMREQUEST  => $method,
+            CURLOPT_HTTPHEADER     => $headers,
+        ]);
+        if ($body !== null) {
+            curl_setopt($ch, CURLOPT_POSTFIELDS, $body);
+        }
+
+        $resp = curl_exec($ch);
+        if ($resp === false) {
+            $err = curl_error($ch);
+            curl_close($ch);
+            return ['error' => 'cURL ошибка: ' . $err];
+        }
+
+        $code = (int) curl_getinfo($ch, CURLINFO_HTTP_CODE);
+        curl_close($ch);
+    } else {
+        $headers = [
+            'Authorization: Bearer ' . $authToken,
+            'Accept: application/json',
+        ];
+        $httpOpts = [
+            'method'        => $method,
+            'timeout'       => 15,
+            'ignore_errors' => true,
+        ];
+        if ($body !== null) {
+            $headers[] = 'Content-Type: application/json';
+            $headers[] = 'Content-Length: ' . strlen($body);
+            $httpOpts['content'] = $body;
+        }
+        $httpOpts['header'] = implode("\r\n", $headers) . "\r\n";
+
+        $resp = @file_get_contents($url, false, stream_context_create(['http' => $httpOpts]));
+        if ($resp === false) {
+            return ['error' => 'HTTP запрос к API Точки не выполнен'];
+        }
+
+        $statusLine = $http_response_header[0] ?? '';
+        preg_match('/\s(\d{3})\s/', $statusLine, $matches);
+        $code = isset($matches[1]) ? (int) $matches[1] : 0;
+    }
+
+    $decoded = json_decode($resp, true);
+    if ($code < 200 || $code >= 300) {
+        return ['error' => "HTTP $code", 'raw' => $decoded ?: $resp];
+    }
+    return is_array($decoded) ? $decoded : ['error' => 'Невалидный JSON'];
+};
+
+// 1. Данные клиента для чека (по 54-ФЗ обязателен email или телефон)
+$clientData = [];
+if ($client_name !== '') {
+    $clientData['name'] = mb_substr($client_name, 0, 128);
+}
+if ($client_email !== '' && filter_var($client_email, FILTER_VALIDATE_EMAIL)) {
+    $clientData['email'] = $client_email;
+}
+$digitsPhone = preg_replace('/\D+/', '', $client_phone);
+if (strlen($digitsPhone) === 11 && ($digitsPhone[0] === '7' || $digitsPhone[0] === '8')) {
+    $clientData['phone'] = '+7' . substr($digitsPhone, 1);
+} elseif (strlen($digitsPhone) === 10) {
+    $clientData['phone'] = '+7' . $digitsPhone;
+}
+
+if (empty($clientData['email']) && empty($clientData['phone'])) {
+    http_response_code(400);
+    echo json_encode([
+        'success' => false,
+        'error'   => 'Для отправки электронного чека требуется корректный email или телефон клиента',
+    ], JSON_UNESCAPED_UNICODE);
+    exit;
+}
+
+// 2. Позиции заказа из БД для 1-го чека (Предоплата 100%)
+$preparedRows = [];
+$receiptItems = [];
+$itemsTotal   = 0.0;
+
+if ($targetTable && $orderId !== '') {
+    $orderIdPrefix = strlen($orderId) > 1 ? substr($orderId, 0, -1) : $orderId;
+    $promoRows = $data_base->selectAll(
+        "SELECT * FROM `$targetTable` WHERE LEFT(orderId, LENGTH(orderId)-1) = ?",
+        [$orderIdPrefix]
+    );
+
+    foreach ($promoRows as $row) {
+        $sort = null;
+        switch ($service_name) {
+            case 'Подключение тарифа':
+                $r = $data_base->selectRow("SELECT name FROM dt_tariff WHERE id = ? LIMIT 1", [$serviceId]);
+                $displayName = 'Тариф "' . ($r['name'] ?? '') . '"';
+                $amount = (float) $pay_amount;
+                break;
+
+            case 'Подключение опции':
+                $r = $data_base->selectRow("SELECT name FROM dt_option WHERE id = ? LIMIT 1", [$serviceId]);
+                $displayName = 'Опция "' . ($r['name'] ?? '') . '"';
+                $amount = (float) $pay_amount;
+                break;
+
+            case 'Размещение карточки в промо-блоках':
+                $displayName = $row['service_name'];
+                $amount = (float) $row['amount'];
+                $sort = $row['sort'] ?? null;
+                break;
+
+            default:
+                $displayName = $service_name;
+                $amount = (float) $pay_amount;
+        }
+
+        $preparedRows[] = [
+            'row'         => $row,
+            'displayName' => $displayName,
+            'amount'      => $amount,
+            'sort'        => $sort,
+        ];
+
+        $receiptItems[] = [
+            'name'          => mb_substr($displayName, 0, 128),
+            'amount'        => number_format($amount, 2, '.', ''),
+            'quantity'      => 1,
+            'measure'       => 'шт.',
+            'vatType'       => $vatType,
+            'paymentMethod' => 'full_prepayment',
+            'paymentObject' => 'service',
+        ];
+        $itemsTotal += $amount;
+    }
+}
+
+if (empty($receiptItems)) {
+    $receiptItems[] = [
+        'name'          => mb_substr($service_name, 0, 128),
+        'amount'        => number_format($pay_amount, 2, '.', ''),
+        'quantity'      => 1,
+        'measure'       => 'шт.',
+        'vatType'       => $vatType,
+        'paymentMethod' => 'full_prepayment',
+        'paymentObject' => 'service',
     ];
-    $targetTable = $tableMap[$tableType] ?? null;
+    $itemsTotal = $pay_amount;
+}
 
-    if ($targetTable && $orderId) {
-        // Берём часть orderId без последнего символа
-        $orderIdPrefix = substr($orderId, 0, -1);
+// 3. Создаём платёжную ссылку с фискализацией в Точке
+$paymentPostData = [
+    'Data' => [
+        'customerCode'    => $customerCode,
+        'merchantId'      => $merchantId,
+        'amount'          => number_format($itemsTotal, 2, '.', ''),
+        'purpose'         => 'Оплата заказа ' . $orderId,
+        'redirectUrl'     => 'https://yogoort.ru/cabinet/page_promo?orderId=' . urlencode($orderId) . '&status=success',
+        'failRedirectUrl' => 'https://yogoort.ru/cabinet/page_promo?orderId=' . urlencode($orderId) . '&status=fail',
+        'paymentMode'     => $paymentModes,
+        'taxSystemCode'   => $taxSystemCode,
+        'Client'          => $clientData,
+        'Items'           => $receiptItems,
+    ],
+];
 
-        // Находим все записи с совпадением по префиксу
-        $promoRows = $data_base->selectAll(
-            "SELECT * FROM `$targetTable` WHERE LEFT(orderId, LENGTH(orderId)-1) = ?",
-            [$orderIdPrefix]
-        );
+$payment = $tochkaRequest($acquiringApiUrl, 'POST', $paymentPostData);
 
-        foreach ($promoRows as $row) {
-            $promoOrderId = $row['orderId'];
-            $specialist_id = $row['specialist_id'];
+if (!empty($payment['error']) || empty($payment['Data']['paymentLink'])) {
+    http_response_code(500);
+    echo json_encode([
+        'success' => false,
+        'error'   => 'Ошибка создания платёжной ссылки с фискализацией',
+        'details' => $payment,
+    ], JSON_UNESCAPED_UNICODE);
+    exit;
+}
 
-            // Обновляем moderation
+$paymentUrl  = $payment['Data']['paymentLink'];
+$operationId = $payment['Data']['operationId'] ?? null;
+
+// 4. Сохраняем operationId в БД (в колонку qrcId для совместимости с коллбэком)
+if (!empty($preparedRows) && $operationId) {
+    foreach ($preparedRows as $item) {
+        $row           = $item['row'];
+        $promoOrderId  = $row['orderId'];
+        $specialist_id = $row['specialist_id'];
+
+        if ($tableType === 'promo') {
+            $data_base->update(
+                "UPDATE `$targetTable` SET qrcId = ?, moderation = 4 WHERE orderId = ?",
+                [$operationId, $promoOrderId]
+            );
+        } else {
             $data_base->update(
                 "UPDATE `$targetTable` SET moderation = 4 WHERE orderId = ?",
                 [$promoOrderId]
             );
+        }
 
-            // Проверяем, есть ли уже запись в dt_payments
-            $exists = $data_base->selectRow(
-                "SELECT 1 FROM dt_payments WHERE orderId = ? LIMIT 1",
-                [$promoOrderId]
+        $exists = $data_base->selectRow(
+            "SELECT status FROM dt_payments WHERE orderId = ? LIMIT 1",
+            [$promoOrderId]
+        );
+
+        if (!$exists) {
+            $data_base->add(
+                "INSERT INTO dt_payments 
+                    (qrcId, orderId, tableType, paymentType, status, serviceName, amount, specialist_id, date_start, date_end, sort, paymentDate) 
+                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL)",
+                [
+                    $operationId,
+                    $promoOrderId,
+                    $tableType,
+                    $dbPaymentType,
+                    'Pending',
+                    $item['displayName'],
+                    $item['amount'],
+                    $specialist_id,
+                    $row['date_start'] ?? $dateStart,
+                    $row['date_expires'] ?? $dateEnd,
+                    $item['sort'],
+                ]
             );
-
-            if (!$exists) {
-                // Формируем displayName
-                switch ($service_name) {
-                    case 'Подключение тарифа':
-                        $r = $data_base->selectRow(
-                            "SELECT name FROM dt_tariff WHERE id = ? LIMIT 1",
-                            [$serviceId]
-                        );
-                        $displayName = 'Тариф "' . ($r['name'] ?? '') . '"';
-                        $amount = $pay_amount; // берём из формы
-                        break;
-
-                    case 'Подключение опции':
-                        $r = $data_base->selectRow(
-                            "SELECT name FROM dt_option WHERE id = ? LIMIT 1",
-                            [$serviceId]
-                        );
-                        $displayName = 'Опция "' . ($r['name'] ?? '') . '"';
-                        $amount = $pay_amount; // берём из формы
-                        break;
-
-                    case 'Размещение карточки в промо-блоках':
-                        $displayName = $row['service_name'];
-                        $amount = $row['amount']; // берём цену из dt_promo_list
-                        $sort = $row['sort'];
-                        break;
-
-                    default:
-                        $displayName = $service_name;
-                        $amount = $pay_amount;
-                }
-
-                // Вставка в dt_payments
-                $data_base->add(
-                    "INSERT INTO dt_payments 
-                        (orderId, tableType, paymentType, status, serviceName, amount, specialist_id, date_start, date_end, sort, paymentDate) 
-                     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL)",
-                    [
-                        $promoOrderId,
-                        $tableType,
-                        'card',
-                        'Pending',
-                        $displayName,
-                        $amount,
-                        $specialist_id,
-                        $row['date_start'] ?? $dateStart,
-                        $row['date_expires'] ?? $dateEnd,
-                        $sort ?? null
-                    ]
-                );
-            }
+        } elseif (($exists['status'] ?? '') !== 'payment_paid') {
+            $data_base->update(
+                "UPDATE dt_payments SET qrcId = ?, paymentType = ?, status = 'Pending' WHERE orderId = ?",
+                [$operationId, $dbPaymentType, $promoOrderId]
+            );
         }
     }
-
-    // Добавляем параметр pstype к ссылке счета для карт
-    $invoice_url_with_pstype = $preview['invoice_url'];
-    if (strpos($invoice_url_with_pstype, '?') !== false) {
-        $invoice_url_with_pstype .= '&pstype=' . urlencode($service_type);
-    } else {
-        $invoice_url_with_pstype .= '?pstype=' . urlencode($service_type);
-    }
-
-    // Возвращаем клиенту JSON с invoice_id и orderId
-    header('Content-Type: application/json; charset=utf-8');
-    echo json_encode([
-        'success'     => true,
-        'invoice_id'  => $preview['invoice_id'],
-        'invoice_url' => $invoice_url_with_pstype,
-        'orderId'     => $orderId
-    ]);
-    exit;
-} else {
-    http_response_code(500);
-    echo json_encode([
-        'success' => false,
-        'error'   => 'Не удалось получить ссылку на оплату.'
-    ]);
-    exit;
 }
+
+echo json_encode([
+    'success'        => true,
+    'payment_system' => $paymentSystem,
+    'operationId'    => $operationId,
+    'invoice_id'     => $operationId,
+    'qrcId'          => $operationId,
+    'payload'        => $paymentUrl,
+    'invoice_url'    => $paymentUrl,
+    'qr_image'       => null,
+    'orderId'        => $orderId,
+], JSON_UNESCAPED_UNICODE);
+exit;

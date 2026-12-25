@@ -36,25 +36,24 @@ if (!is_null($user['other'])) {
 $data['cabinet_contacts'] .= <<<EOF
 	<div class="item">
 		<p>Публичный email</p>
+		<p class="text-gray">Укажите почту — и на вашей странице появится кнопка «Записаться». Заявки клиентов будут приходить на этот адрес.</p>
 		<input type="text" name="email" placeholder="Рабочая электронная почта" value="{$other_contacts['email']}">
 	</div>
-	<div class="item">
-		<p>Сайт</p>
-		<input type="text" name="site" placeholder="Адрес сайта (в формате yogoort.ru)" value="{$other_contacts['site']}">
+	<div class="item item_social-links">
+		<p>Сайт и социальные сети</p>
+		<p class="text-gray">Сайт, социальные сети и номер телефона отображаются на странице при подключении <a href="/cabinet/page_promo?target=tariff-href#tariff-href" class="highlight">Тарифа</a>.</p>
+		<input type="text" name="site" placeholder="Адрес сайта" value="{$other_contacts['site']}">
 	</div>
-	<div class="item">
-		<p>Вконтакте</p>
-		<input type="text" name="vk" placeholder="Адрес страницы в VK (vk.com/urfaq)" value="{$other_contacts['vk']}">
+	<div class="item item_social-links">
+		<input type="text" name="vk" placeholder="Адрес страницы в ВКонтакте" value="{$other_contacts['vk']}">
 	</div>
-	<div class="item">
-		<p>Яндекс. Дзен</p>
-		<input type="text" name="dzen" placeholder="Адрес страницы на Я.дзен" value="{$other_contacts['dzen']}">
+	<div class="item item_social-links">
+		<input type="text" name="dzen" placeholder="Адрес страницы в Яндекс.Дзен" value="{$other_contacts['dzen']}">
 	</div>
-	<div class="item">
-		<p>MAX</p>
+	<div class="item item_social-links">
 		<input type="text" name="max" placeholder="Адрес страницы в MAX" value="{$other_contacts['max']}">
 	</div>
-	<div class="item">
+	<div class="item item--address">
 		<p>Адрес</p>
 		<input type="hidden" name="city_id" value="{$user['city_id']}" readonly>
 		<input type="text" name="city" placeholder="Город" value="{$user['city']}" readonly>
@@ -62,7 +61,7 @@ $data['cabinet_contacts'] .= <<<EOF
 		<input type="text" name="metro" placeholder="Метро" value="{$user['metro']}">
 		<input type="text" name="street" placeholder="Улица" value="{$user['street']}">
 		<input type="text" name="house" placeholder="Дом" value="{$user['house']}">
-		 <input type="hidden" id="popup-forbidden-words" value="{$escaped_forbidden_words}">
+		<input type="hidden" id="popup-forbidden-words" value="{$escaped_forbidden_words}">
 	</div>
 	<div class="item">
 		<p>Как добраться</p>
@@ -141,7 +140,7 @@ function select_schedule(string|null $schedule): string
 	}
 
 	$code = <<<EOF
-		<div class="days">
+		<div style="display: none;" class="days">
 			<p>График работы</p>
 			<div class="top-text"><span>Выходной</span></div>
 	EOF;
